@@ -56,7 +56,7 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | Rocq 9.0.0 | **done** | Built from the GitHub release tarball into `/opt/rocq90`, with the separately packaged standard library from `rocq-prover/stdlib` at V9.0.0. |
 | JsAst | **done** | v4.0.0 already targets Rocq 9 upstream. Builds and installs unchanged, which validates the toolchain. |
 | Q*cert (Coq) | **459 of 459 modules** | Complete. Extraction runs, emitting 259 OCaml modules (DECISIONS D18). |
-| Q*cert (OCaml) | **dependencies done** | `wasm` 1.0.1 fetched and built, the AssemblyScript artifact generated, and every other library installed. `dune build -p coq-qcert` now reports no missing library and no failing rule, only `Unbound module EnhancedCompiler`, which needs the Coq extraction (DECISIONS D19). |
+| Q*cert (OCaml) | **done** | `dune build -p coq-qcert` completes with zero errors; `qcert_lib` and the three findlib packages are installed (DECISIONS D21). |
 | SQLFormalSemantics | not started | `parser+8.15` is a Coq 8.15.2 port but has no floats; `with-floats` is at 8.11.2. The two have to be reconciled (DECISIONS D10). |
 | SQLToNRACert | not started | Still 8.11.2, and carries a Coq plugin written against Coq 8.11's OCaml API, the most version-fragile piece in the chain. |
 | dbcert | not started | Two `.v` files. |
@@ -91,7 +91,11 @@ this left off:
    and `make qcert-ocaml-extract` (about an hour).
 5. `OCAMLPATH=/usr/local/lib/ocaml/4.14.1 dune build -p coq-qcert`.
 
-Steps 1 and 2 are done in the current container; 3 and 4 are not.
+All five steps have been run from a bare container and the whole chain
+reproduces: 459 of 459 Coq modules, 259 extracted OCaml modules, then
+`dune build -p coq-qcert` with zero errors. Steps 1 and 2 are now the
+setup script of the `dbcert-rocq9` environment, so a session started on
+that environment begins at step 3.
 
 ## Open items
 

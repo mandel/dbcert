@@ -708,3 +708,54 @@ a few hours of compute. The patch in `upstream/` applies cleanly to
 `querycert/qcert` at `e112de6d` and is the durable artifact; everything
 else is reproducible from these notes.
 
+### D21. The Q*cert build is finished on Rocq 9
+
+`dune build -p coq-qcert` completes with zero errors, and `make
+install-coqdev` plus `dune install` put both halves in place:
+`Qcert` under `user-contrib`, and the findlib packages `coq-qcert`,
+`coq-qcert.runtime` and `coq-qcert.runtime.assemblyscript`. The
+`qcert_lib.cmxa` that dbcert links is 827 KB.
+
+This was done from a bare container, which is the useful part: the
+`upstream/qcert-rocq9-wip.patch` in this repository applies cleanly to
+`querycert/qcert` at `e112de6d` and reproduces **459 of 459 modules with
+zero errors** from scratch, then extracts its 259 OCaml modules, then
+builds. The port is reproducible, not a one-off state that happened to
+exist in one container.
+
+Full sequence, timings from this run:
+
+| Step | Time |
+|---|---|
+| apt packages (D19) | ~2 min |
+| `wasm` 1.0.1 fetch, build, install (D19) | ~3 min |
+| Rocq 9.0.0 + its standard library | ~35 min |
+| JsAst v4.0.0 | <1 min |
+| Q*cert: 459 Coq modules | ~25 min |
+| Q*cert: extraction, 259 OCaml modules | ~4 min |
+| Q*cert: `dune build -p coq-qcert` | ~6 min |
+
+Two environment details the build needs and will not discover on its own:
+`OCAMLPATH` must carry both `/opt/rocq90/lib` and
+`/usr/local/lib/ocaml/4.14.1` (the first for Rocq's own libraries, the
+second for `wasm`, per D19), and `runtimes/assemblyscript/build/untouched.wasm`
+must exist before dune runs.
+
+The toolchain work from D19 is now saved as the setup script of a personal
+environment, `dbcert-rocq9`, covering the apt packages and the `wasm`
+build. A future session started on that environment skips the first two
+rows of the table. Rocq itself is deliberately not in the script: it takes
+over half an hour and a failing setup script blocks session start.
+
+### D-A2. Proof-obligation audit after the Q*cert port
+
+Unchanged in substance from D-A0 and D-A1, now measured on the rebuilt
+tree: 0 `Admitted` and 0 `admit.` in Q*cert's 459 modules, and
+`check-statements.py` reports 0 statement differences against
+`e112de6d`. Thirteen proof scripts were adjusted; every lemma still
+closes with `Qed`.
+
+Next, and unchanged: SQLFormalSemantics and SQLToNRACert, where the
+floats-versus-newer-Coq branch split described in D10 still needs a
+decision.
+
