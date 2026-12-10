@@ -56,7 +56,7 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | Rocq 9.0.0 | **done** | Built from the GitHub release tarball into `/opt/rocq90`, with the separately packaged standard library from `rocq-prover/stdlib` at V9.0.0. |
 | JsAst | **done** | v4.0.0 already targets Rocq 9 upstream. Builds and installs unchanged, which validates the toolchain. |
 | Q*cert (Coq) | **459 of 459 modules** | Complete. Extraction runs, emitting 259 OCaml modules (DECISIONS D18). |
-| Q*cert (OCaml) | blocked | `dune build -p coq-qcert` needs the `wasm` library, a dependency `master` added over `v2.1.1` (DECISIONS D18). |
+| Q*cert (OCaml) | **dependencies done** | `wasm` 1.0.1 fetched and built, the AssemblyScript artifact generated, and every other library installed. `dune build -p coq-qcert` now reports no missing library and no failing rule, only `Unbound module EnhancedCompiler`, which needs the Coq extraction (DECISIONS D19). |
 | SQLFormalSemantics | not started | `parser+8.15` is a Coq 8.15.2 port but has no floats; `with-floats` is at 8.11.2. The two have to be reconciled (DECISIONS D10). |
 | SQLToNRACert | not started | Still 8.11.2, and carries a Coq plugin written against Coq 8.11's OCaml API, the most version-fragile piece in the chain. |
 | dbcert | not started | Two `.v` files. |
@@ -72,6 +72,26 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | `Admitted` / `admit.` introduced | 0 / 0 |
 | Proof scripts touched | 13, each listed by file, line and reason in `upstream/README.md`, all still `Qed` |
 | Remaining failures in Q*cert's Coq development | 0 |
+
+## Rebuilding after a container replacement
+
+The container has been replaced twice; `/opt`, the clones and every
+hand-installed package go with it (DECISIONS D20). To get back to where
+this left off:
+
+1. apt: `ocaml ocaml-findlib ocaml-dune ocamlbuild libzarith-ocaml-dev
+   menhir libcalendar-ocaml-dev libbase64-ocaml-dev liburi-ocaml-dev
+   libre-ocaml-dev m4 pkg-config libgmp-dev` (about two minutes).
+2. `wasm` 1.0.1 and the AssemblyScript artifact, per DECISIONS D19,
+   including the `OCAMLPATH` that dune needs (about five minutes).
+3. Rocq 9.0.0 and its separately packaged standard library, per
+   DECISIONS D11 (one to two hours).
+4. JsAst v4.0.0, then `querycert/qcert` at `e112de6d` with
+   `upstream/qcert-rocq9-wip.patch` applied, then `make -j4 qcert-coq`
+   and `make qcert-ocaml-extract` (about an hour).
+5. `OCAMLPATH=/usr/local/lib/ocaml/4.14.1 dune build -p coq-qcert`.
+
+Steps 1 and 2 are done in the current container; 3 and 4 are not.
 
 ## Open items
 

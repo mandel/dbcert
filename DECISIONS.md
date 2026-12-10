@@ -649,3 +649,62 @@ puts the probe inside the previous bullet and yields a confident, wrong
 reading. Asserting on the content of the line being replaced, rather than
 trusting the index, catches it immediately.
 
+### D19. The `wasm` dependency, and the rest of Q*cert's OCaml side
+
+Q*cert `master` needs five things that `v2.1.1` did not, and all of them are
+now solved. Recorded in full because this container has been replaced twice
+and the work is otherwise lost each time.
+
+**`wasm` 1.0.1** is the WebAssembly reference interpreter from
+`github.com/WebAssembly/spec`, tag `opam-1.0.1`, built out of its
+`interpreter/` directory. Two things about it:
+
+* Its opam file pins `ocaml < 4.13`, and the reason is a single warning:
+  OCaml 4.14 added warning 70 (`missing-mli`), and the interpreter's
+  Makefile sets `-warn-error +a-3`, so every warning is an error. The
+  Makefile exposes its flags as the `FLAGS` variable, so this needs no
+  edit to the upstream tree, only an override on the command line:
+  `make -C interpreter FLAGS="-cflags '-w +a-4-27-42-44-45-70 -warn-error +a-3'" opt unopt install`.
+  Adding `-70` suppresses the new warning and changes nothing about what
+  the library does. Building OCaml 4.12 instead would have been the other
+  way, and was not worth a from-source compiler build for one warning.
+* It installs into findlib's `destdir`, `/usr/local/lib/ocaml/4.14.1`,
+  which `ocamlfind query` finds but **dune does not**. dune needs
+  `OCAMLPATH=/usr/local/lib/ocaml/4.14.1` in the environment, or it keeps
+  reporting `Library "wasm" not found` even though findlib resolves it.
+  That cost a wrong turn, so it is worth stating plainly.
+
+**`runtimes/assemblyscript` needs a prebuilt `build/untouched.wasm`.** Its
+dune rule is commented "not evaluated for package release (-p flag)" but is
+evaluated all the same, and it copies an artifact produced by the
+AssemblyScript compiler, not by dune. Generate it with `npm install` then
+`npm run asbuild:untouched` in `runtimes/assemblyscript`. The pinned
+`assemblyscript ^0.12.5` is from 2020 and does still run on Node 22.
+
+**The remaining OCaml libraries all come from Ubuntu packages**:
+`libcalendar-ocaml-dev`, `libbase64-ocaml-dev`, `liburi-ocaml-dev`,
+`libre-ocaml-dev`, `menhir`, plus `ocaml`, `ocaml-findlib`, `ocaml-dune`,
+`libzarith-ocaml-dev` and `ocamlbuild` from D11.
+
+With all of that in place, `dune build -p coq-qcert` reports no missing
+library and no failing rule. What it reports instead is thirteen
+`Unbound module EnhancedCompiler` errors, which is the expected state: that
+module is the *extracted* code, so the OCaml side cannot finish until the
+Coq development has been built and extracted. The dependency work is done;
+the toolchain rebuild is what is left.
+
+### D20. The container is ephemeral, and what that costs
+
+The session's container has now been replaced twice mid-project. Each time,
+`/opt` (Rocq, OCaml), the upstream clones and every hand-installed package
+are gone; only what is committed and pushed survives.
+
+What this means in practice, and why the recipes in D5, D11 and D19 are
+written out step by step rather than summarised: reaching the point where
+`dune build -p coq-qcert` can be attempted takes about ten minutes of
+package installation, and reaching the point where it can *succeed* takes
+a Rocq 9.0 build plus its standard library plus 459 Coq modules, which is
+a few hours of compute. The patch in `upstream/` applies cleanly to
+`querycert/qcert` at `e112de6d` and is the durable artifact; everything
+else is reproducible from these notes.
+
