@@ -759,3 +759,87 @@ Next, and unchanged: SQLFormalSemantics and SQLToNRACert, where the
 floats-versus-newer-Coq branch split described in D10 still needs a
 decision.
 
+### D22. SQLFormalSemantics and SQLToNRACert: port the float branches directly
+
+D10 left a split open: the newer-Coq work upstream (`parser+8.15`, Coq
+8.15.2) has no floats, and the float branches (`with-floats`, `main`) are
+on Coq 8.11.2. Asked to port the two repositories, I ported the float
+branches, the ones dbcert actually builds against, straight from 8.11 to
+Rocq 9.0, and did not start from `parser+8.15`.
+
+* dbcert needs floats: `FAAC` in `src/theories/ToEJson.v`, the float
+  constructors in SQLFS `Values.v`, and SQLToNRACert's `AxiomFloat.v`.
+  Starting from the no-float line would mean re-applying that work.
+* The direct port turned out small: once the stdlib renames are mapped,
+  SQLFS needs 28 files changed and SQLToNRACert 12, with no statement
+  changes in either.
+* `parser+8.15` is more than a version bump. It moves the SQL parser into
+  SQLFormalSemantics and drops the Q*cert dependency, which is the
+  restructuring D3 argued for. Adopting it is a design change to the
+  chain, not part of a port, so it stays a separate decision.
+
+This resolves the "does float support survive the port" item that
+PROGRESS.md listed as waiting on you: it does. It is easy to revisit, since
+`parser+8.15` is untouched.
+
+### D23. SQLToNRACert's plugin on Rocq 9
+
+The piece D3 flagged as most version-fragile turned out to need four
+small changes, all listed in `upstream/README.md`: two OCaml API
+adjustments in `utils_coq.ml`, `DECLARE PLUGIN` naming the findlib
+package, a committed META file, and in `Plugins.v` the findlib module name
+plus two `Register` lines Rocq 9's stdlib no longer provides. The
+`Register` lines are the only additions to a `.v` file outside a proof
+in either port. They bind names, they state nothing, and the statement
+guard reports them in a bucket of their own rather than hiding them.
+
+The plugin's Coq-free modules (`Sql_ast`, `Sql_lexer`, `Sql_parser`,
+`ToCoq`, among others) needed no change at all. Those are the modules
+dbcert's own code calls, though it links the whole packed
+`plugins_datacert.cmxa` (D3).
+
+One consequence for dbcert: coq_makefile 9.0.0 installs the plugin's
+`.cmxa`, `.cmxs` and `.cmi` into the findlib directory
+(`$(ocamlfind query plugins_datacert)`), no longer next to the `.vo` files
+under `user-contrib/SQLToNRACert/plugins`, which is where dbcert's
+`src/Makefile` looks (`-I +../coq/user-contrib/SQLToNRACert/plugins`).
+That include path is part of porting dbcert itself.
+
+### D24. The statement guard: interactive bodies, two new buckets, a self-test
+
+Running the guard on SQLFS reported 3 statement differences that were
+not statements:
+
+* `Definition Onat : Oset.Rcd nat.` is proved interactively: tactics
+  follow the statement with no `Proof.` and end with `Defined.` The guard
+  only recognised `Proof.`-opened bodies, so it compared those tactics as
+  statements. That is a false positive, never a missed change: comparing
+  too much is the safe direction.
+* `Sql.v` and `SqlAlgebra.v` define `Ltac sql_size_tac`, whose body is
+  tactic code and carries the same renames as the proofs.
+
+Teaching it to strip interactive bodies is the risky direction, because
+a wrong stripper drops statements. So the stripping is fenced: a body is
+dropped only when its closer is seen, only back to the end of a
+recognised declaration, and any other vernacular command in between
+(`Add Parametric Morphism`, `Hint`, an unlisted declaration form) cancels
+it, so unrecognised text is compared. Ltac bodies and plugin-loading lines
+(`Declare ML Module`, `Register`) each get a named bucket, printed in full,
+instead of either being stripped silently or counted as statements.
+
+`upstream/test_check_statements.py` pins this down with ten cases. One
+of them changes an `Add Parametric Morphism` signature between a finished
+`Definition` and a later `Qed.`; with the fence deleted, the guard passes
+that change silently and the test fails, so the test really exercises it.
+Re-run on Q*cert, the guard gives the same numbers as before (467 files,
+33 / 14 / 3, 0 statements).
+
+### D-A3. Proof-obligation audit after the SQLFS and SQLToNRACert ports
+
+0 `Admitted` and 0 `admit` in SQLFormalSemantics (42 modules) and in
+SQLToNRACert (25 modules), both unchanged from D-A0. The statement guard
+reports 0 statement differences in both. The trusted base is unchanged:
+SQLToNRACert's three float axioms and the `float_add_assoc_comm` record in
+`AxiomFloat.v`, which dbcert instantiates as `FAAC`. Every changed
+proof script still ends with the closer it had (`Qed` or `Defined`).
+

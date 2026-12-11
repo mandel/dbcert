@@ -48,7 +48,7 @@
 The user reversed the toolchain decision on 2026-09-21 (DECISIONS D10).
 The js_of_ocaml work waits until the chain builds on current Rocq.
 
-## Port to Rocq 9.0 — in progress
+## Port to Rocq 9.0 — dependencies done, dbcert next
 
 | Step | Status | Notes |
 |---|---|---|
@@ -57,21 +57,26 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | JsAst | **done** | v4.0.0 already targets Rocq 9 upstream. Builds and installs unchanged, which validates the toolchain. |
 | Q*cert (Coq) | **459 of 459 modules** | Complete. Extraction runs, emitting 259 OCaml modules (DECISIONS D18). |
 | Q*cert (OCaml) | **done** | `dune build -p coq-qcert` completes with zero errors; `qcert_lib` and the three findlib packages are installed (DECISIONS D21). |
-| SQLFormalSemantics | not started | `parser+8.15` is a Coq 8.15.2 port but has no floats; `with-floats` is at 8.11.2. The two have to be reconciled (DECISIONS D10). |
-| SQLToNRACert | not started | Still 8.11.2, and carries a Coq plugin written against Coq 8.11's OCaml API, the most version-fragile piece in the chain. |
-| dbcert | not started | Two `.v` files. |
+| SQLFormalSemantics | **42 of 42 modules** | `with-floats` ported directly from 8.11, floats kept (DECISIONS D22). Installed under `user-contrib/SQLFS`. `upstream/sqlformalsemantics-rocq9.patch`. |
+| SQLToNRACert | **25 of 25 modules** | Plugin ported (D23); loads and parses SQL inside Rocq 9. Clean build 162 s. Installed under `user-contrib/SQLToNRACert` plus findlib `plugins_datacert`. `upstream/sqltonracert-rocq9.patch`. |
+| dbcert | not started | Two `.v` files, and `src/Makefile`'s include path for the plugin archive, which moved to the findlib directory (D23). |
 
 ### Measured so far
 
 | Measurement | Value |
 |---|---|
-| Q*cert modules compiling under Rocq 9.0 | 459 / 459 |
-| Extracted OCaml modules produced | 259 |
-| Files changed by the port patch | 61, with 68 insertions and 115 deletions |
-| Theorem statements changed | 0, verified by `upstream/check-statements.py` |
-| `Admitted` / `admit.` introduced | 0 / 0 |
-| Proof scripts touched | 13, each listed by file, line and reason in `upstream/README.md`, all still `Qed` |
-| Remaining failures in Q*cert's Coq development | 0 |
+| | Q*cert | SQLFormalSemantics | SQLToNRACert |
+|---|---|---|---|
+| Modules compiling under Rocq 9.0 | 459 / 459 | 42 / 42 | 25 / 25 |
+| Files changed by the port patch | 61 (+68 / −115) | 28 (+972 / −833) | 12 (+397 / −241) |
+| Statement differences (`check-statements.py`) | 0 | 0 | 0 |
+| `Admitted` / `admit` introduced | 0 / 0 | 0 / 0 | 0 / 0 |
+
+Q*cert also extracts its 259 OCaml modules and `dune build -p coq-qcert`
+completes. The 13 Q*cert proof scripts touched are listed by file, line
+and reason in `upstream/README.md`, as are the SQLFS and SQLToNRACert
+changes. The statement guard now has a self-test,
+`upstream/test_check_statements.py`, 10 of 10 passing (DECISIONS D24).
 
 ## Rebuilding after a container replacement
 
@@ -90,6 +95,15 @@ this left off:
    `upstream/qcert-rocq9-wip.patch` applied, then `make -j4 qcert-coq`
    and `make qcert-ocaml-extract` (about an hour).
 5. `OCAMLPATH=/usr/local/lib/ocaml/4.14.1 dune build -p coq-qcert`.
+6. SQLFormalSemantics `with-floats` @ ed00030 with
+   `upstream/sqlformalsemantics-rocq9.patch`, then `make -C src` and
+   `make -C src install`.
+7. SQLToNRACert `main` @ 7d64ca2 with `upstream/sqltonracert-rocq9.patch`,
+   then `make -C src` and `make -C src install` (162 s from clean; remove
+   any older `plugins_datacert` findlib install first, D23).
+
+Steps 6 and 7 need `PATH` to start with `/opt/rocq90/bin` and the same
+`OCAMLPATH` as step 5 with `/opt/rocq90/lib` in front.
 
 All five steps have been run from a bare container and the whole chain
 reproduces: 459 of 459 Coq modules, 259 extracted OCaml modules, then
@@ -102,11 +116,13 @@ that environment begins at step 3.
 * **Answered:** proof scripts may be changed, statements may not
   (2026-09-22). Enforced by `upstream/check-statements.py`, which reports
   0 statement differences (DECISIONS D14).
-* **Waiting on the user:** whether the float support has to survive the
-  port. The only newer-Coq work upstream in SQLFormalSemantics is on the
-  no-floats line (DECISIONS D10), so keeping floats means porting the
-  `with-floats` branch from 8.11 ourselves or re-applying the float delta
-  afterwards.
+* **Resolved by the port, revisit if you prefer otherwise:** float
+  support survives. I ported the float branches directly rather than
+  starting from the no-float `parser+8.15` (DECISIONS D22).
+* **Your call:** the SQLFS and SQLToNRACert ports are committed on local
+  `rocq9-port` branches only; the patches here are the durable copies.
+  Pushing them to the `mandel/` mirrors, as was done for Q*cert, needs
+  your go-ahead.
 * The environment cannot run opam (DECISIONS D1), so Phase 5's GitHub
   Actions work will have to be written against opam without being
   exercised end to end here.

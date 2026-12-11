@@ -6,35 +6,59 @@ Each patch is against the upstream commit named in its header.
 
 | Patch | Upstream | Base | State |
 |---|---|---|---|
-| `qcert-rocq9-wip.patch` | `github.com/querycert/qcert` | `master` @ e112de6 | work in progress, see below |
+| `qcert-rocq9-wip.patch` | `github.com/querycert/qcert` | `master` @ e112de6 | complete; merged into the `qcert-master-e112de6d` branch of the `mandel/qcert` fork ([mandel/qcert#1](https://github.com/mandel/qcert/pull/1)); not yet proposed to `querycert/qcert` |
+| `sqlformalsemantics-rocq9.patch` | SQLFormalSemantics (mirror `mandel/sqlformalsemantics`) | `with-floats` @ ed00030 | complete; committed locally on a `rocq9-port` branch, not pushed |
+| `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; committed locally on a `rocq9-port` branch, not pushed |
 
-`check-statements.py` is the guard that keeps these patches honest. It reads
-two source trees, strips every proof body, and diffs what is left, which is
-the statements: every `Lemma`, `Theorem`, `Definition`, `Fixpoint`,
+The three apply in that order: SQLFormalSemantics needs the ported Q*cert,
+and SQLToNRACert needs both.
+
+## The statement guard
+
+`check-statements.py` keeps these patches honest. It reads two source
+trees, strips every proof body, and diffs what is left, which is the
+statements: every `Lemma`, `Theorem`, `Definition`, `Fixpoint`,
 `Inductive`, `Class`, `Record`, `Instance`, `Notation`, `Axiom` and
-`Parameter`. Differences are sorted into four buckets, three of which a
-version port is allowed to produce:
+`Parameter`. A proof body is a `Proof.` … `Qed.` block, or an
+*interactive* body, where tactics follow a declaration with no `Proof.`
+and a closer ends them (`Definition Onat : Oset.Rcd nat.` … `Defined.` in
+SQLFormalSemantics is written that way). Stripping is fenced so that it can
+only ever drop text it recognises as a body: any declaration or other
+vernacular command cancels a pending interactive body, so a statement next
+to one is compared, not dropped.
 
-* **import-only** — a `Require` line for a module the new standard library
-  no longer ships;
-* **class-field attribute** — `:>` rewritten to `#[global] … ::`,
-  verified by normalising both spellings to the same token and
-  re-comparing, so a change to a field's name or type cannot hide here;
+Differences are sorted into buckets. Every bucket except the last is a
+change a version port legitimately makes, each verified by normalising the
+one thing it covers and re-comparing, and each printed in full with `-v`:
+
+* **import-only** — a `Require` line, for a module the new standard
+  library dropped, renamed or no longer pulls in transitively;
+* **class-field attribute** — `:>` rewritten to `#[global] … ::`;
 * **notation respacing** — whitespace around a notation token that Rocq 9
-  only lexes when it stands apart from its operands, again verified by
-  normalising that token's spacing and re-comparing;
+  only lexes when it stands apart from its operands;
+* **Ltac body** — the body of an `Ltac` definition, which is tactic code;
+* **plugin loading** — `Declare ML Module` and `Register` lines, which name
+  a findlib package and bind names in the kernel's name table;
 * **STATEMENT** — anything else. This must stay at zero.
 
-Run it as `python3 upstream/check-statements.py OLD_TREE NEW_TREE`; it exits
-non-zero if any statement changed. Current result against Q*cert:
+Run it as `python3 -I upstream/check-statements.py OLD_TREE NEW_TREE [-v]`;
+it exits non-zero if any statement changed.
+`python3 -I upstream/test_check_statements.py` is its self-test: ten small
+cases, including a statement change sitting between a finished definition
+and a later `Qed.`, which a guard without the fence above strips silently
+(checked by deleting the fence: that case then fails).
 
-```
-files compared:                    467
-import-only differences:           33
-class-field attribute migrations:  14
-notation respacing only:            3
-STATEMENT differences:              0
-```
+Current results:
+
+| | Q*cert | SQLFormalSemantics | SQLToNRACert |
+|---|---|---|---|
+| files compared | 467 | 42 | 25 |
+| import-only | 33 | 5 | 3 |
+| class-field attribute | 14 | 0 | 0 |
+| notation respacing | 3 | 0 | 0 |
+| Ltac body | 0 | 2 | 0 |
+| plugin loading | 0 | 0 | 1 |
+| **STATEMENT** | **0** | **0** | **0** |
 
 ## qcert-rocq9-wip.patch — Q*cert from Coq 8.16 to Rocq 9.0
 
@@ -88,8 +112,6 @@ Four kinds of change, all of them the documented migrations:
    | `LambdaNRA/Typing/TLambdaNRA.v` | lines 176, 209 and 297 | three rewrites of `lnra_lambda_eval_lambda_eq` and one `omap_product_ext` are now no-ops, because that lemma holds by `reflexivity` and Rocq 9 already presents the reduced form; the dead rewrites are removed |
    | `Tests/LambdaNRATest.v` | `T1lr_equiv`, three sites | see below |
 
-### Not yet done
-
 ### `Tests/LambdaNRATest.v` — the last one, and why it took three changes
 
 `T1lr_equiv` proves two lambda-NRA expressions equivalent. Everything that
@@ -128,14 +150,11 @@ it abbreviates, and Rocq 9 presents goals in the reduced form where Coq
 
 The statement of `T1lr_equiv` is untouched and it closes with `Qed`.
 
-### Not yet done: the OCaml side
+### The OCaml side
 
-The Coq development is complete, but `dune build -p coq-qcert` does not
-yet run on this branch, and for a reason that has nothing to do with
-Rocq: Q*cert `master` added a dependency on the `wasm` library (pinned to
-1.0.1 in its opam file) that `v2.1.1` did not have, and it is not
-installed here. `compiler/dune` and `runtimes/assemblyscript/dune` both
-want it. That is a dependency to fetch, not a port problem.
+Done. Q*cert `master` added a dependency on the `wasm` library (1.0.1)
+that `v2.1.1` did not have; with it built (DECISIONS D19),
+`dune build -p coq-qcert` completes with zero errors (D21).
 
 ### How to probe a goal count
 
@@ -148,3 +167,89 @@ head -<line before the failure> FILE.v > probe.v
 printf '      Show.\n      Abort.\n' >> probe.v
 coqc -R compiler/core Qcert probe.v
 ```
+
+## sqlformalsemantics-rocq9.patch — SQLFormalSemantics from Coq 8.11 to Rocq 9.0
+
+Against `with-floats` @ ed00030, the branch dbcert builds against. All 42
+modules compile under Rocq 9.0.0 and install under `user-contrib/SQLFS`.
+28 files, 972 insertions and 833 deletions, most of it one mechanical
+change repeated: Rocq 9 removed the `Arith` compatibility names, so
+arithmetic lemmas are called by their `Nat` names. Why this branch and not
+`parser+8.15` is DECISIONS D22.
+
+1. **Stdlib renames** (733 lines). `plus_0_r` → `Nat.add_0_r`,
+   `le_lt_trans` → `Nat.le_lt_trans`, `le_O_n` → `le_0_n`, and so on; the
+   qualified forms `Le.le_trans`, `Plus.plus_comm`, `Mult.mult_0_r` go the
+   same way. Each target was checked to exist and to state the same thing.
+   Two are not named alike: `le_plus_l : n <= n + m` is `Nat.le_add_r` and
+   `le_plus_r : n <= m + n` is `Nat.le_add_l`.
+2. **No drop-in successor, replaced by a checked term.** `lt_n_S` (by
+   `le_n_S`, the same proof term at `n := S x`), `mult_lt_compat_r` (via
+   `Nat.mul_lt_mono_pos_r` and the file's own `power4_ge_one`),
+   `le_plus_trans` (by `fun H => Nat.le_trans _ _ _ H (Nat.le_add_r _ _)`),
+   and one `omega` → `lia`.
+3. **Twelve redundant rewrites dropped** in `data/sql/SqlAlgebra.v`:
+   Rocq 9 already presents the goal unfolded, so the `*_unfold` rewrite
+   finds nothing and fails. Each was confirmed to close without it.
+4. **Imports.** `Max` is no longer a module; two files `Require Arith`
+   directly where it used to arrive transitively; Q*cert's `Utils/Float`
+   is now `Utils/FloatAdd`.
+5. **Build.** `-w -fragile-hint-constr` in `_CoqProject`, because Rocq 9
+   makes that deprecation an error; `src/Makefile` regenerated by
+   coq_makefile 9.0.0 (tracked, and byte-identical to the tool's output).
+
+The two Ltac-body differences the guard reports are the same renames
+inside `sql_size_tac`.
+
+## sqltonracert-rocq9.patch — SQLToNRACert from Coq 8.11 to Rocq 9.0
+
+Against `main` @ 7d64ca2. All 25 modules compile from a clean tree with
+nothing installed (162 s), install under `user-contrib/SQLToNRACert`, and
+the plugin installs as the findlib package `plugins_datacert.plugin`.
+From a file outside the tree,
+`From SQLToNRACert Require Import Plugins.` followed by
+`Parse_sql "select a from t where b > 1;" q.` defines
+`q : sql_query TNull relname`. 12 files, 397 insertions and 241
+deletions, of which 477 lines are the regenerated Makefile.
+
+**The OCaml plugin.** Of its 13 modules, two touch Coq's OCaml API
+(ARCHITECTURE.md, DECISIONS D3), and each needed one small change:
+
+* `common/utils_coq.ml`: `UnivGen.constr_of_monomorphic_global` now takes
+  an environment (passed `Global.env ()`, still read lazily), `Coqlib` is
+  `Rocqlib`, and `Declare.proof_entry` lost its type parameter.
+* `sql_parser/g_sql_parser.mlg`: `DECLARE PLUGIN` must name the findlib
+  package the plugin is loaded as, or `Parse_sql` is never registered.
+
+**Loading it.** Since Coq 8.16 plugins load through findlib, which needs
+a META file. `plugins/META.plugins_datacert` is what coq_makefile 9.0.0
+generates for this plugin; it is committed and listed in `_CoqProject`, so
+the plain `coq_makefile -f _CoqProject -o Makefile` works. In
+`plugins/Plugins.v`, which is the one plugin-loading difference the
+guard reports:
+
+* `Declare ML Module "plugins_datacert"` becomes
+  `"plugins_datacert.plugin"`, the findlib name;
+* two `Register` lines are added. The plugin builds Coq strings by
+  looking up `plugins.syntax.String` and `plugins.syntax.EmptyString`,
+  which Coq 8.11's `String.v` registered and Rocq 9's does not (it
+  registers `core.string.*`). The file already registers `Ascii` and
+  `string` under that prefix itself, so the missing two follow the same
+  pattern rather than the plugin switching names.
+
+**Build order.** Rocq 9 computes all dependencies in one pass into
+`.Makefile.d`, and `_CoqProject` lists the menhir and ocamllex outputs,
+so `Makefile.local` gains one rule making those exist first.
+
+**Theories.** The same renames as SQLFormalSemantics, plus
+`Plus.le_plus_trans` (24 uses, all `apply`) replaced by the term above,
+whose type `n <= m -> n <= m + p` was checked with `Check` in Rocq 9.0;
+`AxiomFloat.v` imports `Utils/FloatAdd`, with its three axioms and the
+`float_add_assoc_comm` record unchanged; two files `Require Arith`
+directly. Two `Max.max_comm` / `Min.min_comm` mentions inside
+commented-out tactics are deliberately left as they were.
+
+**Rebuilding with an older copy installed.** findlib resolves an installed
+`plugins_datacert` before the local tree, so `Plugins.v` can be compiled
+against the stale plugin before the new one is built. Remove the old copy
+first.
