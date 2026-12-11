@@ -39,9 +39,7 @@ function query(constants0) {
                                   let tapp$0;
                                   {
                                     ;
-                                    tapp$0 = nth(recDot(tappe$0, "slc"), {
-                                          "$nat": (0.0)
-                                        });;
+                                    tapp$0 = nth(recDot(tappe$0, "slc"), 0n);;
                                     if (either(tapp$0)) {
                                       {
                                         let teitherL$0 = getLeft(tapp$0);
@@ -52,19 +50,13 @@ function query(constants0) {
                                         let teitherR$0 = getRight(tapp$0);
                                         stratify0$0 = {
                                             "table0.a": ({
-                                              "$right": ({
-                                                "$nat": (0.0)
-                                              })
+                                              "$right": (0n)
                                             }), 
                                             "table0.b": ({
-                                              "$right": ({
-                                                "$nat": (0.0)
-                                              })
+                                              "$right": (0n)
                                             }), 
                                             "table0.c": ({
-                                              "$right": ({
-                                                "$nat": (0.0)
-                                              })
+                                              "$right": (0n)
                                             })
                                           };
                                       }
@@ -79,9 +71,7 @@ function query(constants0) {
                                       let tapp$0;
                                       {
                                         ;
-                                        tapp$0 = nth(recDot(tappe$0, "slc"), {
-                                              "$nat": (0.0)
-                                            });;
+                                        tapp$0 = nth(recDot(tappe$0, "slc"), 0n);;
                                         if (either(tapp$0)) {
                                           {
                                             let teitherL$0 = getLeft(tapp$0);
@@ -92,19 +82,13 @@ function query(constants0) {
                                             let teitherR$0 = getRight(tapp$0);
                                             stratify1 = {
                                                 "table0.a": ({
-                                                  "$right": ({
-                                                    "$nat": (0.0)
-                                                  })
+                                                  "$right": (0n)
                                                 }), 
                                                 "table0.b": ({
-                                                  "$right": ({
-                                                    "$nat": (0.0)
-                                                  })
+                                                  "$right": (0n)
                                                 }), 
                                                 "table0.c": ({
-                                                  "$right": ({
-                                                    "$nat": (0.0)
-                                                  })
+                                                  "$right": (0n)
                                                 })
                                               };
                                           }
@@ -119,9 +103,7 @@ function query(constants0) {
                                           let tapp$0;
                                           {
                                             ;
-                                            tapp$0 = nth(recDot(tappe$0, "slc"), {
-                                                  "$nat": (0.0)
-                                                });;
+                                            tapp$0 = nth(recDot(tappe$0, "slc"), 0n);;
                                             if (either(tapp$0)) {
                                               {
                                                 let teitherL$0 = getLeft(tapp$0);
@@ -132,19 +114,13 @@ function query(constants0) {
                                                 let teitherR$0 = getRight(tapp$0);
                                                 stratify2 = {
                                                     "table0.a": ({
-                                                      "$right": ({
-                                                        "$nat": (0.0)
-                                                      })
+                                                      "$right": (0n)
                                                     }), 
                                                     "table0.b": ({
-                                                      "$right": ({
-                                                        "$nat": (0.0)
-                                                      })
+                                                      "$right": (0n)
                                                     }), 
                                                     "table0.c": ({
-                                                      "$right": ({
-                                                        "$nat": (0.0)
-                                                      })
+                                                      "$right": (0n)
                                                     })
                                                   };
                                               }
@@ -246,9 +222,7 @@ function query(constants0) {
                                                                           let tapp$1;
                                                                           {
                                                                             ;
-                                                                            tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                  "$nat": (0.0)
-                                                                                });;
+                                                                            tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                             if (either(tapp$1)) {
                                                                               {
                                                                                 let teitherL$0 = getLeft(tapp$1);
@@ -259,19 +233,13 @@ function query(constants0) {
                                                                                 let teitherR$0 = getRight(tapp$1);
                                                                                 stratify0$0 = {
                                                                                     "table1.a": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     }), 
                                                                                     "table1.b": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     }), 
                                                                                     "table1.c": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     })
                                                                                   };
                                                                               }
@@ -286,9 +254,7 @@ function query(constants0) {
                                                                               let tapp$1;
                                                                               {
                                                                                 ;
-                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                      "$nat": (0.0)
-                                                                                    });;
+                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                 if (either(tapp$1)) {
                                                                                   {
                                                                                     let teitherL$0 = getLeft(tapp$1);
@@ -299,19 +265,13 @@ function query(constants0) {
                                                                                     let teitherR$0 = getRight(tapp$1);
                                                                                     stratify1$0 = {
                                                                                         "table1.a": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "table1.b": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "table1.c": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         })
                                                                                       };
                                                                                   }
@@ -326,9 +286,7 @@ function query(constants0) {
                                                                                   let tapp$1;
                                                                                   {
                                                                                     ;
-                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                          "$nat": (0.0)
-                                                                                        });;
+                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                     if (either(tapp$1)) {
                                                                                       {
                                                                                         let teitherL$0 = getLeft(tapp$1);
@@ -339,19 +297,13 @@ function query(constants0) {
                                                                                         let teitherR$0 = getRight(tapp$1);
                                                                                         stratify2$0 = {
                                                                                             "table1.a": ({
-                                                                                              "$right": ({
-                                                                                                "$nat": (0.0)
-                                                                                              })
+                                                                                              "$right": (0n)
                                                                                             }), 
                                                                                             "table1.b": ({
-                                                                                              "$right": ({
-                                                                                                "$nat": (0.0)
-                                                                                              })
+                                                                                              "$right": (0n)
                                                                                             }), 
                                                                                             "table1.c": ({
-                                                                                              "$right": ({
-                                                                                                "$nat": (0.0)
-                                                                                              })
+                                                                                              "$right": (0n)
                                                                                             })
                                                                                           };
                                                                                       }
@@ -404,9 +356,7 @@ function query(constants0) {
                                                                               let tapp$1;
                                                                               {
                                                                                 ;
-                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                      "$nat": (0.0)
-                                                                                    });;
+                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                 if (either(tapp$1)) {
                                                                                   {
                                                                                     let teitherL$0 = getLeft(tapp$1);
@@ -417,19 +367,13 @@ function query(constants0) {
                                                                                     let teitherR$0 = getRight(tapp$1);
                                                                                     stratify0$0 = {
                                                                                         "_c1.a": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "_c1.b": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "_c1.c": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         })
                                                                                       };
                                                                                   }
@@ -456,9 +400,7 @@ function query(constants0) {
                                                                   let tmp1 = distinct(array());
                                                                   {
                                                                     ;
-                                                                    iterColl(array((!natLe(count(stratify1$0), {
-                                                                              "$nat": (0.0)
-                                                                            }))), (function (tsel$1) {
+                                                                    iterColl(array((!natLe(count(stratify1$0), 0n))), (function (tsel$1) {
                                                                                                                                                 if (tsel$1) {
                                                                           tmp1 = union(tmp1, array(array(tsel$1)));
                                                                         } else {
@@ -468,9 +410,7 @@ function query(constants0) {
                                                                     stratify2$0 = tmp1;
                                                                   }
                                                                 };
-                                                                tapp$6 = nth(flatten(stratify2$0), {
-                                                                      "$nat": (0.0)
-                                                                    });
+                                                                tapp$6 = nth(flatten(stratify2$0), 0n);
                                                               }
                                                             }
                                                           }
@@ -504,9 +444,7 @@ function query(constants0) {
                                                                               let tapp$1;
                                                                               {
                                                                                 ;
-                                                                                tapp$1 = nth(recDot(tappe$0, "slc"), {
-                                                                                      "$nat": (0.0)
-                                                                                    });;
+                                                                                tapp$1 = nth(recDot(tappe$0, "slc"), 0n);;
                                                                                 if (either(tapp$1)) {
                                                                                   {
                                                                                     let teitherL$0 = getLeft(tapp$1);
@@ -517,19 +455,13 @@ function query(constants0) {
                                                                                     let teitherR$0 = getRight(tapp$1);
                                                                                     stratify0$1 = {
                                                                                         "_c0.a": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "_c0.b": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         }), 
                                                                                         "_c0.c": ({
-                                                                                          "$right": ({
-                                                                                            "$nat": (0.0)
-                                                                                          })
+                                                                                          "$right": (0n)
                                                                                         })
                                                                                       };
                                                                                   }
@@ -574,9 +506,7 @@ function query(constants0) {
                                                                                     stratify1$0 = tmp1;
                                                                                   }
                                                                                 };
-                                                                                tapp$2 = nth(flatten(stratify1$0), {
-                                                                                      "$nat": (0.0)
-                                                                                    });
+                                                                                tapp$2 = nth(flatten(stratify1$0), 0n);
                                                                               }
                                                                             }
                                                                           }
@@ -627,9 +557,7 @@ function query(constants0) {
                                                                         stratify1$0 = tmp1;
                                                                       }
                                                                     };
-                                                                    tapp$5 = nth(flatten(stratify1$0), {
-                                                                          "$nat": (0.0)
-                                                                        });
+                                                                    tapp$5 = nth(flatten(stratify1$0), 0n);
                                                                   }
                                                                 }
                                                               }
@@ -656,9 +584,7 @@ function query(constants0) {
                                                                           let tapp$1;
                                                                           {
                                                                             ;
-                                                                            tapp$1 = nth(recDot(tappe$0, "slc"), {
-                                                                                  "$nat": (0.0)
-                                                                                });;
+                                                                            tapp$1 = nth(recDot(tappe$0, "slc"), 0n);;
                                                                             if (either(tapp$1)) {
                                                                               {
                                                                                 let teitherL$0 = getLeft(tapp$1);
@@ -669,19 +595,13 @@ function query(constants0) {
                                                                                 let teitherR$0 = getRight(tapp$1);
                                                                                 stratify0$0 = {
                                                                                     "_c0.a": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     }), 
                                                                                     "_c0.b": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     }), 
                                                                                     "_c0.c": ({
-                                                                                      "$right": ({
-                                                                                        "$nat": (0.0)
-                                                                                      })
+                                                                                      "$right": (0n)
                                                                                     })
                                                                                   };
                                                                               }
@@ -714,9 +634,7 @@ function query(constants0) {
                                                                                               let tapp$1;
                                                                                               {
                                                                                                 ;
-                                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                      "$nat": (0.0)
-                                                                                                    });;
+                                                                                                tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                 if (either(tapp$1)) {
                                                                                                   {
                                                                                                     let teitherL$0 = getLeft(tapp$1);
@@ -727,19 +645,13 @@ function query(constants0) {
                                                                                                     let teitherR$0 = getRight(tapp$1);
                                                                                                     stratify1$0 = {
                                                                                                         "table1.a": ({
-                                                                                                          "$right": ({
-                                                                                                            "$nat": (0.0)
-                                                                                                          })
+                                                                                                          "$right": (0n)
                                                                                                         }), 
                                                                                                         "table1.b": ({
-                                                                                                          "$right": ({
-                                                                                                            "$nat": (0.0)
-                                                                                                          })
+                                                                                                          "$right": (0n)
                                                                                                         }), 
                                                                                                         "table1.c": ({
-                                                                                                          "$right": ({
-                                                                                                            "$nat": (0.0)
-                                                                                                          })
+                                                                                                          "$right": (0n)
                                                                                                         })
                                                                                                       };
                                                                                                   }
@@ -754,9 +666,7 @@ function query(constants0) {
                                                                                                   let tapp$1;
                                                                                                   {
                                                                                                     ;
-                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                          "$nat": (0.0)
-                                                                                                        });;
+                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                     if (either(tapp$1)) {
                                                                                                       {
                                                                                                         let teitherL$0 = getLeft(tapp$1);
@@ -767,19 +677,13 @@ function query(constants0) {
                                                                                                         let teitherR$0 = getRight(tapp$1);
                                                                                                         stratify2$0 = {
                                                                                                             "table1.a": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "table1.b": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "table1.c": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             })
                                                                                                           };
                                                                                                       }
@@ -794,9 +698,7 @@ function query(constants0) {
                                                                                                       let tapp$1;
                                                                                                       {
                                                                                                         ;
-                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                              "$nat": (0.0)
-                                                                                                            });;
+                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                         if (either(tapp$1)) {
                                                                                                           {
                                                                                                             let teitherL$0 = getLeft(tapp$1);
@@ -807,19 +709,13 @@ function query(constants0) {
                                                                                                             let teitherR$0 = getRight(tapp$1);
                                                                                                             stratify3 = {
                                                                                                                 "table1.a": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "table1.b": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "table1.c": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 })
                                                                                                               };
                                                                                                           }
@@ -872,9 +768,7 @@ function query(constants0) {
                                                                                                   let tapp$1;
                                                                                                   {
                                                                                                     ;
-                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                          "$nat": (0.0)
-                                                                                                        });;
+                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                     if (either(tapp$1)) {
                                                                                                       {
                                                                                                         let teitherL$0 = getLeft(tapp$1);
@@ -885,19 +779,13 @@ function query(constants0) {
                                                                                                         let teitherR$0 = getRight(tapp$1);
                                                                                                         stratify1$0 = {
                                                                                                             "_c1.a": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "_c1.b": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "_c1.c": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             })
                                                                                                           };
                                                                                                       }
@@ -937,9 +825,7 @@ function query(constants0) {
                                                                                         stratify3 = tmp1;
                                                                                       }
                                                                                     };
-                                                                                    tapp$4 = nth(flatten(stratify3), {
-                                                                                          "$nat": (0.0)
-                                                                                        });
+                                                                                    tapp$4 = nth(flatten(stratify3), 0n);
                                                                                   }
                                                                                 }
                                                                               }
@@ -988,9 +874,7 @@ function query(constants0) {
                                                                                                   let tapp$1;
                                                                                                   {
                                                                                                     ;
-                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                          "$nat": (0.0)
-                                                                                                        });;
+                                                                                                    tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                     if (either(tapp$1)) {
                                                                                                       {
                                                                                                         let teitherL$0 = getLeft(tapp$1);
@@ -1001,19 +885,13 @@ function query(constants0) {
                                                                                                         let teitherR$0 = getRight(tapp$1);
                                                                                                         stratify0$0 = {
                                                                                                             "table1.a": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "table1.b": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             }), 
                                                                                                             "table1.c": ({
-                                                                                                              "$right": ({
-                                                                                                                "$nat": (0.0)
-                                                                                                              })
+                                                                                                              "$right": (0n)
                                                                                                             })
                                                                                                           };
                                                                                                       }
@@ -1028,9 +906,7 @@ function query(constants0) {
                                                                                                       let tapp$1;
                                                                                                       {
                                                                                                         ;
-                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                              "$nat": (0.0)
-                                                                                                            });;
+                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                         if (either(tapp$1)) {
                                                                                                           {
                                                                                                             let teitherL$0 = getLeft(tapp$1);
@@ -1041,19 +917,13 @@ function query(constants0) {
                                                                                                             let teitherR$0 = getRight(tapp$1);
                                                                                                             stratify1$0 = {
                                                                                                                 "table1.a": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "table1.b": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "table1.c": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 })
                                                                                                               };
                                                                                                           }
@@ -1068,9 +938,7 @@ function query(constants0) {
                                                                                                           let tapp$1;
                                                                                                           {
                                                                                                             ;
-                                                                                                            tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                                  "$nat": (0.0)
-                                                                                                                });;
+                                                                                                            tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                             if (either(tapp$1)) {
                                                                                                               {
                                                                                                                 let teitherL$0 = getLeft(tapp$1);
@@ -1081,19 +949,13 @@ function query(constants0) {
                                                                                                                 let teitherR$0 = getRight(tapp$1);
                                                                                                                 stratify2$0 = {
                                                                                                                     "table1.a": ({
-                                                                                                                      "$right": ({
-                                                                                                                        "$nat": (0.0)
-                                                                                                                      })
+                                                                                                                      "$right": (0n)
                                                                                                                     }), 
                                                                                                                     "table1.b": ({
-                                                                                                                      "$right": ({
-                                                                                                                        "$nat": (0.0)
-                                                                                                                      })
+                                                                                                                      "$right": (0n)
                                                                                                                     }), 
                                                                                                                     "table1.c": ({
-                                                                                                                      "$right": ({
-                                                                                                                        "$nat": (0.0)
-                                                                                                                      })
+                                                                                                                      "$right": (0n)
                                                                                                                     })
                                                                                                                   };
                                                                                                               }
@@ -1146,9 +1008,7 @@ function query(constants0) {
                                                                                                       let tapp$1;
                                                                                                       {
                                                                                                         ;
-                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), {
-                                                                                                              "$nat": (0.0)
-                                                                                                            });;
+                                                                                                        tapp$1 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                                                         if (either(tapp$1)) {
                                                                                                           {
                                                                                                             let teitherL$0 = getLeft(tapp$1);
@@ -1159,19 +1019,13 @@ function query(constants0) {
                                                                                                             let teitherR$0 = getRight(tapp$1);
                                                                                                             stratify0$0 = {
                                                                                                                 "_c1.a": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "_c1.b": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 }), 
                                                                                                                 "_c1.c": ({
-                                                                                                                  "$right": ({
-                                                                                                                    "$nat": (0.0)
-                                                                                                                  })
+                                                                                                                  "$right": (0n)
                                                                                                                 })
                                                                                                               };
                                                                                                           }
@@ -1246,9 +1100,7 @@ function query(constants0) {
                                                                                                                     stratify0$1 = tmp2;
                                                                                                                   }
                                                                                                                 };
-                                                                                                                tapp$1 = nth(flatten(stratify0$1), {
-                                                                                                                      "$nat": (0.0)
-                                                                                                                    });
+                                                                                                                tapp$1 = nth(flatten(stratify0$1), 0n);
                                                                                                               }
                                                                                                             };
                                                                                                             if (either(tapp$1)) {
@@ -1298,9 +1150,7 @@ function query(constants0) {
                                                                                               let tmp1 = distinct(array());
                                                                                               {
                                                                                                 ;
-                                                                                                iterColl(array((!natLe(count(flatten(stratify2$0)), {
-                                                                                                          "$nat": (0.0)
-                                                                                                        }))), (function (tsel$0) {
+                                                                                                iterColl(array((!natLe(count(flatten(stratify2$0)), 0n))), (function (tsel$0) {
                                                                                                                                                                                                         if (tsel$0) {
                                                                                                       tmp1 = union(tmp1, array(array(tsel$0)));
                                                                                                     } else {
@@ -1310,9 +1160,7 @@ function query(constants0) {
                                                                                                 stratify3 = tmp1;
                                                                                               }
                                                                                             };
-                                                                                            tapp$3 = nth(flatten(stratify3), {
-                                                                                                  "$nat": (0.0)
-                                                                                                });
+                                                                                            tapp$3 = nth(flatten(stratify3), 0n);
                                                                                           }
                                                                                         }
                                                                                       }
@@ -1405,9 +1253,7 @@ function query(constants0) {
                                               let tapp$0;
                                               {
                                                 ;
-                                                tapp$0 = nth(recDot(tappe$0, "slc"), {
-                                                      "$nat": (0.0)
-                                                    });;
+                                                tapp$0 = nth(recDot(tappe$0, "slc"), 0n);;
                                                 if (either(tapp$0)) {
                                                   {
                                                     let teitherL$0 = getLeft(tapp$0);
@@ -1418,19 +1264,13 @@ function query(constants0) {
                                                     let teitherR$0 = getRight(tapp$0);
                                                     stratify0$0 = {
                                                         "_c0.a": ({
-                                                          "$right": ({
-                                                            "$nat": (0.0)
-                                                          })
+                                                          "$right": (0n)
                                                         }), 
                                                         "_c0.b": ({
-                                                          "$right": ({
-                                                            "$nat": (0.0)
-                                                          })
+                                                          "$right": (0n)
                                                         }), 
                                                         "_c0.c": ({
-                                                          "$right": ({
-                                                            "$nat": (0.0)
-                                                          })
+                                                          "$right": (0n)
                                                         })
                                                       };
                                                   }
@@ -1445,9 +1285,7 @@ function query(constants0) {
                                                   let tapp$0;
                                                   {
                                                     ;
-                                                    tapp$0 = nth(recDot(tappe$0, "slc"), {
-                                                          "$nat": (0.0)
-                                                        });;
+                                                    tapp$0 = nth(recDot(tappe$0, "slc"), 0n);;
                                                     if (either(tapp$0)) {
                                                       {
                                                         let teitherL$0 = getLeft(tapp$0);
@@ -1458,19 +1296,13 @@ function query(constants0) {
                                                         let teitherR$0 = getRight(tapp$0);
                                                         stratify1$0 = {
                                                             "_c0.a": ({
-                                                              "$right": ({
-                                                                "$nat": (0.0)
-                                                              })
+                                                              "$right": (0n)
                                                             }), 
                                                             "_c0.b": ({
-                                                              "$right": ({
-                                                                "$nat": (0.0)
-                                                              })
+                                                              "$right": (0n)
                                                             }), 
                                                             "_c0.c": ({
-                                                              "$right": ({
-                                                                "$nat": (0.0)
-                                                              })
+                                                              "$right": (0n)
                                                             })
                                                           };
                                                       }
@@ -1503,9 +1335,7 @@ function query(constants0) {
                                                                       let tapp$0;
                                                                       {
                                                                         ;
-                                                                        tapp$0 = nth(recDot(tappe$1, "slc"), {
-                                                                              "$nat": (0.0)
-                                                                            });;
+                                                                        tapp$0 = nth(recDot(tappe$1, "slc"), 0n);;
                                                                         if (either(tapp$0)) {
                                                                           {
                                                                             let teitherL$0 = getLeft(tapp$0);
@@ -1516,19 +1346,13 @@ function query(constants0) {
                                                                             let teitherR$0 = getRight(tapp$0);
                                                                             stratify2$0 = {
                                                                                 "_c0.a": ({
-                                                                                  "$right": ({
-                                                                                    "$nat": (0.0)
-                                                                                  })
+                                                                                  "$right": (0n)
                                                                                 }), 
                                                                                 "_c0.b": ({
-                                                                                  "$right": ({
-                                                                                    "$nat": (0.0)
-                                                                                  })
+                                                                                  "$right": (0n)
                                                                                 }), 
                                                                                 "_c0.c": ({
-                                                                                  "$right": ({
-                                                                                    "$nat": (0.0)
-                                                                                  })
+                                                                                  "$right": (0n)
                                                                                 })
                                                                               };
                                                                           }
