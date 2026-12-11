@@ -843,3 +843,125 @@ SQLToNRACert's three float axioms and the `float_add_assoc_comm` record in
 `AxiomFloat.v`, which dbcert instantiates as `FAAC`. Every changed
 proof script still ends with the closer it had (`Qed` or `Defined`).
 
+
+### D25. dbcert on Rocq 9: following Q*cert from v2.1.1 to master
+
+dbcert was written against Q*cert v2.1.1. The Rocq 9 port is of Q*cert
+`master` (D10), so porting dbcert is mostly following Q*cert's API across
+that gap; Rocq 9 itself asked for one proof-script change. Everything is
+in commit "Port dbcert to Rocq 9.0 and Q*cert master".
+
+* **`query_imp` in `theories/ToEJson.v`, the one change outside a proof
+  script.** The notation spells out all of `query`'s implicit arguments.
+  In master `query` takes the ejson model *types* (`enhanced_ejson`,
+  `enhanced_foreign_ejson_runtime_op`) where v2.1.1 took the *instances*
+  (`enhanced_foreign_ejson`, `enhanced_foreign_ejson_runtime`), which no
+  longer typecheck in that position. The notation still names the
+  `query` type of the enhanced compiler, now through master's parameters.
+  It is not a lemma, but it is a notation the lemmas use, so it falls under
+  the user's rule on statements, and the guard reports it as a STATEMENT
+  difference. **It needs the user's sign-off.** The alternative is not to
+  port dbcert onto Q*cert master at all.
+* **Proof script.** In `sql_query_to_imp_no_opt_is_sound`, two
+  `apply contains_nulls_eq` become `exact contains_nulls_eq`. The goal
+  writes `Tuple.tuple TNull` as a record projection that Rocq 9's `apply`
+  no longer unfolds during unification, while `exact`'s conversion check
+  does. The statement is unchanged and the lemma still ends with `Qed`.
+* **Strings.** Master extracts Coq strings to native OCaml strings
+  (`ExtrOcamlNativeString`), and its hand-written realizers assume that.
+  dbcert's extraction does the same, so the char-list conversions in the
+  glue become the identity. They keep their names
+  (`coq_string_of_string`, `string_of_coq_string` in `sql_compiler.ml`)
+  so every crossing of the boundary stays visible.
+* **The JavaScript runtime.** Master no longer embeds the runtime in
+  `qcert_lib` (v2.1.1's `Js_runtime` module), and the runtime itself
+  changed along with the code generator: integers became BigInt. `src/Makefile`
+  now generates `extraction/js_runtime.ml` from the four
+  `qcert-runtime-*.js` files of a Q*cert source tree named by `QCERT`,
+  using the same recipe v2.1.1 used. That makes a Q*cert *source tree* a
+  build input, and an opam-installed Q*cert alone is no longer enough.
+  The clean fix is for Q*cert to install its runtime again, which is an
+  upstream request and is listed as an open item.
+* **Linking.** Q*cert, the SQLToNRACert plugin and Rocq's own libraries
+  are all findlib packages now, so the Makefile links them by package
+  name. This also resolves D23's include path. `-thread` is needed for
+  Rocq's libraries.
+
+### D26. New extraction realizers, which enlarge the trusted base
+
+Extraction realizers are trusted: the proofs say nothing about the OCaml
+that replaces a constant. The port adds four, each in
+`extraction/SQLJSExtraction.v` with a comment:
+
+| Constant | Realizer | Why |
+|---|---|---|
+| `PrimInt63.*` (`land`, `lsr`, `eqb`, …) | Rocq's own `ExtrOCamlInt63` | Corelib's `Z.frexp` brings primitive integers into the extracted code. Unrealized, extraction emits top-level `failwith` stubs that raise when the module *loads*, so the binary would not start. |
+| `PrimFloat.frshiftexp` | kernel `Float64.frshiftexp` via `of_float` / `to_float` | Same reason. Floats extract to native `float`, hence the conversions. |
+| `Digits.Z_to_string10` | `string_of_int` | Master prints integer constants as BigInt literals through it. The Coq definition goes through `nat_to_digits` and `Nat.divmod`, which are linear in the value, so `SELECT ... = 4611686018427387903` never finished (found with a gdb backtrace). Q*cert already realizes `nat_to_string10` the same way. Both produce `"0"`, the digits, or `"-"` and the digits. |
+| `ImpEJsontoWasmAst.imp_ejson_to_wasm_ast` | `failwith "dbcert: the WebAssembly back end is not supported"` | Q*cert's realizer works on `Qcert_lib`'s own extracted types, which are not this extraction's types. dbcert never takes the Wasm branch, so it fails loudly instead of bridging the types unsafely (Phase 4's rule). |
+
+The existing realizers (floats, `nat`/`Z` to native `int`, D2) are
+unchanged. The generated `sql_query_to_js.ml` contains no
+`AXIOM TO BE REALIZED`.
+
+### D27. Integers at the JavaScript boundary
+
+v2.1.1's runtime boxed integers as `{ $nat: n }` with a JS number inside;
+master's runtime and code generator use BigInt. dbcert's external
+encoding, as used in `db*.json`, in `.run` golden files and in what
+`dbcertRun.js` prints, is `{ $nat: n }`. That encoding is a public
+contract I did not want to change as a side effect of a toolchain port.
+So `runtime/queryExec.js`, which is unverified glue, converts at the
+boundary:
+
+* input: `natIn` turns any object whose only key is `$nat` into a BigInt,
+  recursively;
+* output: `natOut` turns a BigInt back into `{ $nat: Number(n) }`, and
+  **throws `RangeError`** when `n` is outside `Number`'s safe-integer
+  range, rather than rounding silently.
+
+Without the conversion, every query comparing integers returned `[]`,
+because BigInt and object never compare equal, and integer results failed
+with "Do not know how to serialize a BigInt". Neither was a semantic
+difference to document; both were glue bugs, so the glue was fixed (Phase
+5's rule). Whether the future `DBCert` API should expose BigInt directly
+is a Phase 3 decision (DATA-MODEL.md).
+
+Noticed and **not** fixed, because it predates the port: `inputRow` tests
+`row[column] ? … : { $right: null }`, so `false`, `0` (as a plain number)
+and `""` are read as NULL. It is a glue bug and is listed under the open
+items.
+
+### D28. The golden JavaScript, and a harness that could not fail
+
+The `.js` golden files pin the *text* the compiler generates. They were
+created for the Phase 1 refactoring, during which the compiler was not
+supposed to change. Q*cert master generates different (and smaller) code,
+so all 70 were regenerated in a commit of their own. The files that pin
+*behaviour* are the `.out` files (compiler messages, including the
+rejections) and the `.run` files (the result of executing each query on
+its database). `run-golden.sh -u` regenerates all three kinds, and it left
+every `.out` and every `.run` byte-identical to the Coq 8.11 versions.
+
+Doing this exposed a harness bug: `run-golden.sh` ran its loop on the
+right-hand side of a pipe, so the `status=1` set on a mismatch was lost
+in the subshell and the script always exited 0. `make test` would have
+passed with every golden file wrong. Fixed in its own commit, and checked
+both ways: with the stale `.js` files it exits 1, and after planting a
+wrong value in `simple_org3.run` (34 → 35) it prints FAIL and exits 1.
+Restoring the file brings the exit status back to 0.
+
+### D-A4. Proof-obligation audit after the dbcert port
+
+0 `Admitted` and 0 `admit` in dbcert's `.v` files, as in D-A0. The
+statement guard (`check-statements.py`, base `e26258d` against the port)
+compares 2 files and reports 2 STATEMENT differences, neither a lemma:
+
+* `extraction/SQLJSExtraction.v`: extraction directives and comments
+  (D25, D26). These are the trusted-base changes.
+* `theories/ToEJson.v`: the `query_imp` notation (D25), **pending the
+  user's sign-off**.
+
+The one changed proof script (D25) still closes with `Qed`. The trusted
+base grows by the four realizers in D26. The axioms are unchanged:
+SQLToNRACert's three float axioms, instantiated as `FAAC` (D-A3).

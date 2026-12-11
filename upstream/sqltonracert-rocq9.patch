@@ -862,10 +862,10 @@ index 1ddfd0d..07b55a1 100644
  # mode: makefile-gmake
  # End:
 diff --git a/src/Makefile.local b/src/Makefile.local
-index c8f321a..1a43213 100644
+index c8f321a..2c28d29 100644
 --- a/src/Makefile.local
 +++ b/src/Makefile.local
-@@ -10,6 +10,10 @@ CAMLLEX = $(CAMLBIN)ocamllex
+@@ -10,8 +10,15 @@ CAMLLEX = $(CAMLBIN)ocamllex
  .PHONY: plugins/plugins_datacert.mlpack.d
  plugins/plugins_datacert.mlpack.d : plugins/sql_parser/sql_parser.ml plugins/sql_parser/sql_lexer.ml
  
@@ -876,6 +876,12 @@ index c8f321a..1a43213 100644
  clean::
  	rm -f */.*.aux */*/.*.aux plugins/sql_parser/sql_lexer.ml plugins/sql_parser/sql_parser.ml plugins/sql_parser/sql_parser.mli
  
++# Programs that link the plugin natively (dbcert) need the C archive that
++# goes with plugins_datacert.cmxa.  Rocq 9 installs the .cmxa through
++# findlib, so the .a has to be added to the same findlib package.
+ install-extra::
+-	cp plugins/plugins_datacert.a $(COQLIBINSTALL)/SQLToNRACert/plugins
++	$(call findlib_install, plugins/plugins_datacert.a, -add)
 diff --git a/src/_CoqProject b/src/_CoqProject
 index e705d2a..3bb3c3e 100644
 --- a/src/_CoqProject

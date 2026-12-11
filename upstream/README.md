@@ -209,7 +209,7 @@ the plugin installs as the findlib package `plugins_datacert.plugin`.
 From a file outside the tree,
 `From SQLToNRACert Require Import Plugins.` followed by
 `Parse_sql "select a from t where b > 1;" q.` defines
-`q : sql_query TNull relname`. 12 files, 397 insertions and 241
+`q : sql_query TNull relname`. 12 files, 401 insertions and 242
 deletions, of which 477 lines are the regenerated Makefile.
 
 **The OCaml plugin.** Of its 13 modules, two touch Coq's OCaml API
@@ -240,6 +240,14 @@ guard reports:
 **Build order.** Rocq 9 computes all dependencies in one pass into
 `.Makefile.d`, and `_CoqProject` lists the menhir and ocamllex outputs,
 so `Makefile.local` gains one rule making those exist first.
+
+**Installing the archive.** dbcert links the plugin's native archive
+`plugins_datacert.a` along with its `.cmxa`. coq_makefile 9.0.0 installs
+the `.cmxa` into the findlib directory but not the `.a`, and the old
+`install-extra` rule copied the `.a` to `user-contrib/SQLToNRACert/plugins`,
+where nothing looks for it any more. The rule now adds it to the findlib
+package with `$(call findlib_install, plugins/plugins_datacert.a, -add)`,
+next to the `.cmxa` that needs it.
 
 **Theories.** The same renames as SQLFormalSemantics, plus
 `Plus.le_plus_trans` (24 uses, all `apply`) replaced by the term above,

@@ -48,7 +48,7 @@
 The user reversed the toolchain decision on 2026-09-21 (DECISIONS D10).
 The js_of_ocaml work waits until the chain builds on current Rocq.
 
-## Port to Rocq 9.0 — dependencies done, dbcert next
+## Port to Rocq 9.0 — done
 
 | Step | Status | Notes |
 |---|---|---|
@@ -58,8 +58,8 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | Q*cert (Coq) | **459 of 459 modules** | Complete. Extraction runs, emitting 259 OCaml modules (DECISIONS D18). |
 | Q*cert (OCaml) | **done** | `dune build -p coq-qcert` completes with zero errors; `qcert_lib` and the three findlib packages are installed (DECISIONS D21). |
 | SQLFormalSemantics | **42 of 42 modules** | `with-floats` ported directly from 8.11, floats kept (DECISIONS D22). Installed under `user-contrib/SQLFS`. `upstream/sqlformalsemantics-rocq9.patch`. |
-| SQLToNRACert | **25 of 25 modules** | Plugin ported (D23); loads and parses SQL inside Rocq 9. Clean build 162 s. Installed under `user-contrib/SQLToNRACert` plus findlib `plugins_datacert`. `upstream/sqltonracert-rocq9.patch`. |
-| dbcert | not started | Two `.v` files, and `src/Makefile`'s include path for the plugin archive, which moved to the findlib directory (D23). |
+| SQLToNRACert | **25 of 25 modules** | Plugin ported (D23); loads and parses SQL inside Rocq 9. Clean build 162 s. Installed under `user-contrib/SQLToNRACert` plus findlib `plugins_datacert` (the archive now installs there too, so dbcert can link it). `upstream/sqltonracert-rocq9.patch`. |
+| dbcert | **done** | Both `.v` files compile, extraction has no unrealized axiom, the binary links, `make test` passes: 85 of 85 unit checks, 8 of 8 golden cases, every `.out` and `.run` unchanged (DECISIONS D25–D28). One notation changed to follow Q*cert master's `query` signature, which is **awaiting the user's sign-off** (D25). |
 
 ### Measured so far
 
@@ -68,9 +68,22 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | | Q*cert | SQLFormalSemantics | SQLToNRACert |
 |---|---|---|---|
 | Modules compiling under Rocq 9.0 | 459 / 459 | 42 / 42 | 25 / 25 |
-| Files changed by the port patch | 61 (+68 / −115) | 28 (+972 / −833) | 12 (+397 / −241) |
+| Files changed by the port patch | 61 (+68 / −115) | 28 (+972 / −833) | 12 (+401 / −242) |
 | Statement differences (`check-statements.py`) | 0 | 0 | 0 |
 | `Admitted` / `admit` introduced | 0 / 0 | 0 / 0 | 0 / 0 |
+
+### dbcert after the port
+
+| Measurement | Coq 8.11 / Q*cert v2.1.1 | Rocq 9.0 / Q*cert master |
+|---|---|---|
+| Extracted OCaml (`sql_query_to_js.ml`) | 80 905 lines, 5.1 MB | 113 859 lines, 7.0 MB |
+| `dbcert` native binary | 24 MB | 50 MB |
+| Unit checks (`test_compile_sql`) | 85 / 85 | 85 / 85 |
+| Golden cases | 8 / 8 | 8 / 8; 70 `.js` regenerated, 0 `.out` and 0 `.run` changed |
+| Executed queries returning the recorded result | 20 / 20 | 20 / 20 |
+| Literal `max_int` (4611686018427387903) | compiles | compiles in 73 ms (D26) |
+| Statement guard | — | 2 differences, neither a lemma: extraction directives and the `query_imp` notation (D-A4) |
+| `Admitted` / `admit` | 0 / 0 | 0 / 0 |
 
 Q*cert also extracts its 259 OCaml modules and `dune build -p coq-qcert`
 completes. The 13 Q*cert proof scripts touched are listed by file, line
@@ -101,8 +114,11 @@ this left off:
 7. SQLToNRACert `main` @ 7d64ca2 with `upstream/sqltonracert-rocq9.patch`,
    then `make -C src` and `make -C src install` (162 s from clean; remove
    any older `plugins_datacert` findlib install first, D23).
+8. dbcert: `make -C src QCERT=<the Q*cert source tree of step 4>`, then
+   `make -C src test QCERT=…`. `QCERT` is needed for the JavaScript
+   runtime (DECISIONS D25).
 
-Steps 6 and 7 need `PATH` to start with `/opt/rocq90/bin` and the same
+Steps 6 to 8 need `PATH` to start with `/opt/rocq90/bin` and the same
 `OCAMLPATH` as step 5 with `/opt/rocq90/lib` in front.
 
 All five steps have been run from a bare container and the whole chain
@@ -125,6 +141,22 @@ that environment begins at step 3.
   (into `with-floats`) and
   [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1)
   (into `main`).
+* **Needs your sign-off:** the `query_imp` notation in
+  `src/theories/ToEJson.v` changed to follow Q*cert master's `query`
+  parameters (DECISIONS D25), along with four new extraction realizers in
+  the trusted base (D26).
+* **Your call:** `README.md` and `coq-dbcert.opam` still describe Coq
+  8.11.2, Q*cert v2.1.1 and the framagit pins. Updating them means
+  choosing where the Rocq 9 versions of Q*cert, SQLFS and SQLToNRACert
+  are pinned from (the `mandel/` forks, or upstream once the ports land),
+  and the opam file cannot be exercised here (D1).
+* Building dbcert now needs a Q*cert *source tree* (`QCERT=`) for the
+  JavaScript runtime, which master no longer installs. The clean fix is
+  upstream: Q*cert installing its runtime again (D25).
+* Pre-existing glue bug, not fixed: `queryExec.js` reads `false`, `0` and
+  `""` as NULL (D27).
+* `src/Makefile` has no OCaml dependency tracking, so after a change to the
+  extraction you need `make -C src/extraction clean` (pre-existing).
 * The environment cannot run opam (DECISIONS D1), so Phase 5's GitHub
   Actions work will have to be written against opam without being
   exercised end to end here.
