@@ -119,10 +119,12 @@ that environment begins at step 3.
 * **Resolved by the port, revisit if you prefer otherwise:** float
   support survives. I ported the float branches directly rather than
   starting from the no-float `parser+8.15` (DECISIONS D22).
-* **Your call:** the SQLFS and SQLToNRACert ports are committed on local
-  `rocq9-port` branches only; the patches here are the durable copies.
-  Pushing them to the `mandel/` mirrors, as was done for Q*cert, needs
-  your go-ahead.
+* The SQLFS and SQLToNRACert ports are pushed as `rocq9-port` on the
+  `mandel/` mirrors and open as
+  [mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1)
+  (into `with-floats`) and
+  [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1)
+  (into `main`).
 * The environment cannot run opam (DECISIONS D1), so Phase 5's GitHub
   Actions work will have to be written against opam without being
   exercised end to end here.

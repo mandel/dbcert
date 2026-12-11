@@ -7,8 +7,8 @@ Each patch is against the upstream commit named in its header.
 | Patch | Upstream | Base | State |
 |---|---|---|---|
 | `qcert-rocq9-wip.patch` | `github.com/querycert/qcert` | `master` @ e112de6 | complete; merged into the `qcert-master-e112de6d` branch of the `mandel/qcert` fork ([mandel/qcert#1](https://github.com/mandel/qcert/pull/1)); not yet proposed to `querycert/qcert` |
-| `sqlformalsemantics-rocq9.patch` | SQLFormalSemantics (mirror `mandel/sqlformalsemantics`) | `with-floats` @ ed00030 | complete; committed locally on a `rocq9-port` branch, not pushed |
-| `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; committed locally on a `rocq9-port` branch, not pushed |
+| `sqlformalsemantics-rocq9.patch` | SQLFormalSemantics (mirror `mandel/sqlformalsemantics`) | `with-floats` @ ed00030 | complete; open as [mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1) |
+| `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; open as [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1) |
 
 The three apply in that order: SQLFormalSemantics needs the ported Q*cert,
 and SQLToNRACert needs both.
