@@ -45,24 +45,92 @@ RESPACED_TOKENS = ['@ₐ', '@ₑ']
 NOTATION_SPACE = re.compile('|'.join(r'\s*' + re.escape(t) + r'\s*'
                                      for t in RESPACED_TOKENS))
 
-def strip_proofs(text):
-    """Drop proof bodies, keep everything else."""
-    out, in_proof = [], False
+# Declarations whose statement may be followed by an interactive body.  An
+# optional attribute list and locality/program prefixes are allowed.
+PREFIX = r'(?:#\[[^\]]*\]\s*)*(?:(?:Local|Global|Polymorphic|Monomorphic|Program)\s+)*'
+HEADER = re.compile(r'^\s*' + PREFIX + r'(Lemma|Theorem|Definition|Fixpoint|CoFixpoint|'
+                    r'Instance|Corollary|Remark|Example|Proposition|Fact|Let)\b')
+# Any other line that opens with a capital or an attribute is a vernacular
+# command (Inductive, Hint, Arguments, an unlisted declaration form...).
+# Tactics are lower case.  Such a line cancels a pending interactive body,
+# so text the stripper does not recognise is always compared, never dropped.
+VERNAC = re.compile(r'^\s*(#\[|[A-Z])')
+LTAC = re.compile(r'^\s*(Local\s+|Global\s+)?Ltac\b')
+
+ENDS_STMT = re.compile(r'\.\s*$')
+
+def strip_proofs(text, strip_ltac=False):
+    """Drop proof bodies, keep statements.
+
+    Three shapes of body are recognised.  A `Proof.`-opened block, closed by
+    Qed/Defined/Abort/Admitted.  An *interactive* declaration, where tactics
+    follow the statement with no `Proof.` at all and a closer ends it -- this
+    is how `Definition Onat : Oset.Rcd nat.` is written in
+    SQLFormalSemantics.  Before this was recognised those tactics were
+    compared as if they were statements, which is safe but reports false
+    positives.  And, when `strip_ltac` is set, the body of an `Ltac`
+    definition, which is tactic code rather than a statement.
+
+    Stripping an interactive body is the risky direction, so it is fenced:
+    the body is dropped only when its closer is seen, only back to the end
+    of a recognised declaration, and the candidate start is cancelled by
+    any new declaration or other vernacular command.  Whatever the stripper
+    does not recognise is therefore compared, never dropped.
+    """
+    out = []
+    mode = None       # None, 'proof' or 'ltac'
+    in_stmt = False   # inside the text of a declaration
+    body_at = None    # index in `out` where an interactive body may start
     for line in text.splitlines():
-        if not in_proof and OPENER.match(line):
-            in_proof = True
-            out.append("<proof>")
-            continue
-        if in_proof:
+        if mode == 'proof':
             if CLOSERS.match(line):
-                in_proof = False
+                mode = None
+            continue
+        if mode == 'ltac':
+            if ENDS_STMT.search(line):
+                mode = None
+            continue
+        if strip_ltac and LTAC.match(line):
+            out.append("<ltac>")
+            in_stmt, body_at = False, None
+            if not ENDS_STMT.search(line):
+                mode = 'ltac'
+            continue
+        if OPENER.match(line):
+            out.append("<proof>")
+            in_stmt, body_at = False, None
+            mode = 'proof'
+            continue
+        if body_at is not None and CLOSERS.match(line):
+            del out[body_at:]
+            out.append("<proof>")
+            body_at = None
             continue
         out.append(line)
+        if in_stmt:
+            if ENDS_STMT.search(line):
+                in_stmt, body_at = False, len(out)
+        elif HEADER.match(line):
+            if ENDS_STMT.search(line):
+                body_at = len(out)
+            else:
+                in_stmt, body_at = True, None
+        elif VERNAC.match(line):
+            body_at = None
     return out
 
-def statements(path):
+PLUGIN_DECL = re.compile(r'^\s*(Declare\s+ML\s+Module|Register)\b')
+
+def drop_plugin(lines):
+    return [l for l in lines if not PLUGIN_DECL.match(l)]
+
+def difflines(a, b):
+    return [l for l in difflib.unified_diff(a, b, lineterm='', n=0)
+            if l.startswith(('+', '-')) and not l.startswith(('+++', '---'))]
+
+def statements(path, strip_ltac=False):
     with open(path, encoding='utf-8', errors='replace') as f:
-        return strip_proofs(f.read())
+        return strip_proofs(f.read(), strip_ltac)
 
 def walk(root):
     for base, _, files in os.walk(root):
@@ -85,6 +153,8 @@ def main():
     changed_imports = []      # allowed by a version port
     changed_attrs = []        # the ":>" to "::" class-field migration
     changed_space = []        # notation respacing forced by the new lexer
+    changed_ltac = []         # only the body of an Ltac definition differs
+    changed_plugin = []       # only plugin loading / name registration differs
     for rel in sorted(set(old) | set(new)):
         if rel not in old:
             changed_statements.append((rel, ["file added"]))
@@ -94,6 +164,18 @@ def main():
             continue
         a, b = statements(old[rel]), statements(new[rel])
         if a == b:
+            continue
+        # An Ltac body is tactic code, not a statement.  Report it as its own
+        # category rather than hiding it or calling it a statement change.
+        # "Declare ML Module" names a findlib package and "Register" binds a
+        # name in the kernel's name table.  Neither is a mathematical
+        # statement, and a plugin ported to a new Rocq cannot load without
+        # them, so they get their own bucket -- printed, never hidden.
+        if drop_plugin(a) == drop_plugin(b):
+            changed_plugin.append((rel, difflines(a, b)))
+            continue
+        if statements(old[rel], True) == statements(new[rel], True):
+            changed_ltac.append((rel, difflines(a, b)))
             continue
         diff = [l for l in difflib.unified_diff(a, b, lineterm='', n=0)
                 if l.startswith(('+', '-')) and not l.startswith(('+++', '---'))]
@@ -123,10 +205,20 @@ def main():
     print("import-only differences:           %d" % len(changed_imports))
     print("class-field attribute migrations:  %d" % len(changed_attrs))
     print("notation respacing only:           %d" % len(changed_space))
+    print("Ltac (tactic) bodies only:         %d" % len(changed_ltac))
+    print("plugin loading declarations only:  %d" % len(changed_plugin))
     print("STATEMENT differences:             %d" % len(changed_statements))
     if verbose:
         for rel, diff in changed_attrs:
             print("\n-- field attribute %s" % rel)
+            for l in diff:
+                print("   " + l)
+        for rel, diff in changed_plugin:
+            print("\n-- plugin loading %s" % rel)
+            for l in diff:
+                print("   " + l)
+        for rel, diff in changed_ltac:
+            print("\n-- Ltac body %s" % rel)
             for l in diff:
                 print("   " + l)
         for rel, diff in changed_space:
