@@ -54,12 +54,15 @@ tests/unit.sql -
 mkdir -p "$work"
 trap 'rm -rf "$work"' EXIT
 
+# The loop reads from a here-document, not a pipe: a piped loop runs in a
+# subshell, so its failures never reached the exit status.
 status=0
-echo "$cases" | while read -r sql db; do
+while read -r sql db; do
     [ -z "$sql" ] && continue
     case=$(echo "$sql" | sed -e 's|^tests/||' -e 's|\.sql$||' -e 's|/|_|g')
     out="$work/$case"
     mkdir -p "$out"
+    case_status=0
 
     # Compile.  -output keeps the generated files out of the source tree.
     "$DBCERT" -output "$out/$case.js" "$sql" > "$out/$case.raw" 2>&1 || true
@@ -90,18 +93,20 @@ echo "$cases" | while read -r sql db; do
     else
         for f in "$case.out" "$case.run"; do
             if ! diff -u "$golden/$f" "$out/$f" > "$out/$f.diff" 2>&1; then
-                echo "FAIL $f"; cat "$out/$f.diff"; status=1
+                echo "FAIL $f"; cat "$out/$f.diff"; case_status=1
             fi
         done
         for js in "$out/$case".js "$out/$case"_*.js; do
             [ -f "$js" ] || continue
             b=$(basename "$js")
             if ! cmp -s "$golden/$b" "$js"; then
-                echo "FAIL $b (generated JavaScript differs)"; status=1
+                echo "FAIL $b (generated JavaScript differs)"; case_status=1
             fi
         done
-        [ $status -eq 0 ] && echo "ok   $case"
+        if [ $case_status -eq 0 ]; then echo "ok   $case"; else status=1; fi
     fi
-done
+done <<EOF
+$cases
+EOF
 
 exit $status
