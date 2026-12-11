@@ -19,8 +19,11 @@
 Require Extraction.
 Extraction Language OCaml.
 
-Require Import ExtrOcamlBasic ExtrOcamlString ExtrOcamlNatInt ExtrOcamlZInt.
-From Qcert Require Import Float ExtrOcamlFloatNatIntZInt.
+(* Q*cert extracts Coq strings as native OCaml strings since it moved to
+   ExtrOcamlNativeString, and its realizers (float printing, JavaScript
+   output) assume it.  Extract the same way so the two agree. *)
+Require Import ExtrOcamlBasic ExtrOcamlNativeString ExtrOcamlNatInt ExtrOcamlZInt.
+From Qcert Require Import FloatAdd ExtrOcamlFloatNatIntZInt.
 Extraction Blacklist String List.
 
 Require Import Qcert.Utils.Digits.
@@ -28,7 +31,23 @@ From Qcert Require Import TechRule DesignerRule.
 
 Extract Inlined Constant PrimFloat.neg_infinity => "Float.neg_infinity".
 
-Extract Constant Digits.nat_to_string10 => "(fun x -> Qcert_lib.Util.char_list_of_string (string_of_int x))".
+(* Rocq 9: primitive integers and Float64.frshiftexp reach the extracted
+   code (through Corelib's Z.frexp).  Without a realizer, extraction emits
+   top-level "failwith" stubs that raise as soon as the module is loaded.
+   Map them onto the kernel's own implementations; floats are extracted as
+   native OCaml floats, hence the conversions around Float64. *)
+Require ExtrOCamlInt63.
+Extract Constant PrimFloat.frshiftexp =>
+  "(fun f -> let (m, e) = Float64.frshiftexp (Float64.of_float f) in (Float64.to_float m, e))".
+
+Extract Constant Digits.nat_to_string10 => "(fun x -> string_of_int x)".
+(* Q*cert master prints integer constants as JavaScript BigInt literals
+   through Z_to_string10, whose Coq definition goes through nat_to_digits
+   and Nat.divmod, both linear in the value: a literal near max_int never
+   finishes printing.  Z_to_string10 gives "0", the decimal digits, or "-"
+   and the digits, exactly as string_of_int does on the native int that Z
+   is extracted to. *)
+Extract Constant Digits.Z_to_string10 => "(fun x -> string_of_int x)".
 
 Extract Constant TechRule.tech_rule => "camp_rule".
 Extract Constant DesignerRule.designer_rule => "camp_rule".
@@ -39,6 +58,14 @@ Extract Constant DesignerRule.designer_rule_to_camp_rule => "(fun fruntime x -> 
 
 From SQLFS Require Values.
 Require ToEJson.
+
+(* Q*cert's WebAssembly back end.  Q*cert realizes these with hand-written
+   code in Qcert_lib that works on Qcert_lib's own extracted types, which are
+   not the types of this extraction.  dbcert compiles to JavaScript and never
+   takes the WebAssembly branch of the driver, so if it ever did, fail
+   loudly rather than bridge the types unsafely. *)
+Extract Constant Qcert.Translation.Lang.ImpEJsontoWasmAst.imp_ejson_to_wasm_ast =>
+  "(fun _ -> failwith ""dbcert: the WebAssembly back end is not supported"")".
 
 (* To bypass a bug in the extraction *)
 Extract Constant Values.NullValues.FVal => "(Fset.build coq_OVal : value Fset.coq_Rcd)".

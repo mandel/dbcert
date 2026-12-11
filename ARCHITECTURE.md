@@ -1,0 +1,324 @@
+# DBCert architecture map (Phase 0 baseline)
+
+This document maps the SQL-to-JavaScript pipeline that `dbcert` drives, with
+file paths and entry-point names, and separates extracted (Rocq/Coq-generated)
+OCaml from hand-written OCaml and JavaScript.
+
+Status of the sources this map was built from (see DECISIONS.md, D1):
+
+| Repository | Pin used by `coq-dbcert.opam` | Read at |
+|---|---|---|
+| dbcert (this repo) | `main` | 74641df |
+| Q*cert `coq-qcert` | `github.com/querycert/qcert` tag `v2.1.1` | v2.1.1 (and `master` e112de6 for comparison) |
+| JsAst `coq-jsast` | opam `coq-jsast.2.0.0` (`github.com/querycert/jsast`) | v2.0.0 (and v3.0.0, v4.0.0) |
+| SQLFormalSemantics `coq-sqlformalsemantics` | framagit `with-floats` | `mandel/sqlformalsemantics` branch `with-floats` @ ed00030 |
+| SQLToNRACert `coq-sqltonracert` | framagit `main` | `mandel/sqltonracert` branch `main` @ 7d64ca2 |
+
+The two FormalData repositories are read through the GitHub mirrors under
+`mandel/`, because `framagit.org` is not reachable from this environment
+(DECISIONS.md, D1). Everything below is read from sources; nothing is
+inferred.
+
+## 1. Pipeline
+
+```
+SQL text
+  │  (a) lexer/parser                 OCaml, unverified   [SQLToNRACert plugin]
+  ▼
+Sql_ast.SQL_Create / SQL_Query
+  │  (b) name resolution + typing     OCaml, unverified   [SQLToNRACert plugin: ToCoq]
+  ▼
+ToCoq.sql_query  (typed "SQLCoq" AST, OCaml side)
+  │  (c) marshal to extracted types   OCaml, unverified   [dbcert: src/extraction/sql_compiler.ml]
+  ▼
+Sql_query_to_js.sql_query0  (extracted SQLCoq AST)
+  │  (d) ToEJson.sql_query_to_js      extracted, VERIFIED up to ImpEJson  [dbcert: src/theories/ToEJson.v]
+  │      ├─ weak_well_formed_q                       [SQLFS]        (inferred)
+  │      ├─ sql_query_to_alg   (SQLCoq → SQLAlg)     [SQLFS SqlAlgebra]
+  │      ├─ query_optim        (SQLAlg → SQLAlg)     [SQLFS/SQLToNRACert]
+  │      ├─ is_translatable_q, well_formed_q, more_well_formed_q
+  │      ├─ query_to_nraenv_top (SQLAlg → NRAᵉ)      [SQLToNRACert QueryToNRAEnv]
+  │      ├─ Q*cert driver  NRAᵉ → NNRC → NNRS → NNRSimp → ImpData → ImpEJson
+  │      │                                            [qcert: compiler/core/Driver/CompCustom.v,
+  │      │                                             compile_nraenv_to_imp_ejson_verified]
+  │      └─ imp2JS: ImpEJson → JsAst → JavaScript     [qcert, NOT covered by the theorem]
+  ▼
+JavaScript source text  (function `query(constants)`)
+  │  (e) prepend runtime, append `module.exports`  OCaml, unverified [dbcert: src/extraction/dbcert.ml]
+  ▼
+<query>.js  (=  qcert-runtime*.js  ++  generated query  ++  exports)
+  │  (f) node src/dbcertRun.js <query>.js <db>.json        JS, unverified
+  │      inputDB / queryExec / outputTable                 [dbcert: src/runtime/queryExec.js]
+  ▼
+JSON rows
+```
+
+### (a) Lexing and parsing (SQLToNRACert, hand-written OCaml)
+
+All in `sqltonracert/src/plugins/`:
+
+* `sql_parser/sql_lexer.mll` (ocamllex) and `sql_parser/sql_parser.mly`
+  (menhir, start symbol `line : Sql_ast.sql_line`).
+* Surface AST `sql_parser/sql_ast.ml`: `sql_line = SQL_Create | SQL_Query |
+  SQL_Insert`, plus `sql_query`, `sql_formula`, `from_item`, `from_atom`,
+  `aggregate_term`, `funterm`, `grpby_item`, `order_by`, `sql_create`,
+  `sql_insert`.
+* dbcert calls `Sql_parser.line Sql_lexer.token` on a `Lexing.lexbuf`
+  (`src/extraction/dbcert.ml:43`) and matches `Sql_ast.SQL_Create` /
+  `Sql_ast.SQL_Query` (`src/extraction/dbcert.ml:45-46`).
+* Keywords accepted by the lexer: `all and any as asc avg bool boolean
+  count create desc distinct except exists false foreign from having in
+  insert int integer intersect into key like max min not null or primary
+  references select sum table text true union values varchar where`.
+  Operator precedence follows PostgreSQL (`sql_parser.mly:25-31`).
+* Note that the grammar accepts `INSERT`, `ORDER BY` and `DISTINCT`, which
+  the SQLCoq translation in `toCoq.ml` does not necessarily carry through;
+  the exact accepted subset has to be established by testing, not by
+  reading the grammar alone (Phase 3, DATA-MODEL.md).
+
+### (b) Name resolution and typing (SQLToNRACert, hand-written OCaml)
+
+`sqltonracert/src/plugins/sql_parser/toCoq.ml` (455 lines):
+
+* `ToCoq.tables : (relname, typed_aname list) Hashtbl.t` collects
+  `CREATE TABLE` schemas; `ToCoq.create_table` fills it.
+* `ToCoq.init_context : unit -> context` where
+  `context = context_tables * context_aggterms * context_relnames`;
+  `ToCoq.select : context -> Sql_ast.sql_query -> ToCoq.sql_query` is the
+  typing/elaboration pass (`toCoq.ml:368`), built on
+  `sql_query_to_coq` (`toCoq.ml:264`), `sql_formula_to_coq`,
+  `from_item_to_coq`, `aggregate_term_to_coq`.
+* `ToCoq.string_of_sql_query` (`toCoq.ml:378`) is the pretty-printer the
+  CLI uses for its `SQLCoq query:` line.
+* Types come from `plugins/common/basics.ml`
+  (`coltype = TInt | TString | TBool | TDouble`,
+  `value = VNull | VString | VInt | VBool | VFloat`,
+  `typed_attribute_name = (relname option * aname) * coltype`) and
+  `plugins/common/coq_sql_algebra.ml` (`funterm`, `aggterm`, `select`,
+  `sql_formula`).
+
+**The front end is Coq-free OCaml.** `plugins_datacert.mlpack` packs
+thirteen modules. Only two of them touch Coq's OCaml API:
+`common/utils_coq.ml` (builds Coq terms via `Coqlib.lib_ref` / `UnivGen`)
+and `sql_parser/g_sql_parser.mlg` (the `Parse_sql` vernacular command, used
+only by `plugins/sql_parser/Test.v`). The modules dbcert actually needs —
+`Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`,
+`Sql_lexer`, `ToCoq` — form a closed, Coq-independent subgraph. That is why
+`src/Makefile` linking Coq's `kernel`/`vernac`/`stm` libraries
+(`src/Makefile:31,36`) is an artefact of packaging, not a real dependency,
+and why splitting the pack into a plain OCaml library plus a thin Coq
+plugin is a small upstream change (DECISIONS.md, D3).
+
+### (c) Marshalling into the extracted types (dbcert, hand-written)
+
+`src/extraction/sql_compiler.ml`:
+
+* `sql_query_to_extracted : ToCoq.sql_query -> relname sql_query0` and
+  `schema_to_extracted : schema -> relname -> attribute Fset.set` are the two
+  values handed to the verified function.
+* Attribute names become `Attr_Z | Attr_string | Attr_bool | Attr_float`
+  (typed names; the extraction of `TnullTD.attribute_to_string` strips the
+  type again, `src/extraction/SQLJSExtraction.v:47-54`).
+* `NULL` is encoded as `NullValues.Value_bool None` regardless of type
+  (`src/extraction/sql_compiler.ml:78`).
+* Comparison predicates are normalised to `<`, `<=`, `=`, `<>`: `>` and `>=`
+  are rewritten to `<`/`<=` with the argument list reversed
+  (`src/extraction/sql_compiler.ml:55-70`). `Sql_Quant` only supports `=`, `<`, `<=`
+  (`src/extraction/sql_compiler.ml:144-148`).
+* Several `Obj.magic` casts bridge OCaml types and extracted module types.
+
+### (d) The verified core (extracted)
+
+`src/theories/ToEJson.v` (compiled with `-R . DBCert`):
+
+* `sql_query_to_imp (opt:bool) qsql : result` — the checked pipeline up to
+  `Q_imp_ejson`. Result constructors: `Success js | SuccessUpToImp q |
+  Not_weak_well_formed_sqlcoq | Not_translatable_sqlalg q |
+  Not_well_formed_sqlalg q | Not_more_well_formed_sqlalg q |
+  Compilation_nra_js_failed`.
+* `sql_query_to_js (opt:bool) qsql` — `sql_query_to_imp` followed by
+  `imp2JS` (`compile_from_source_target ... L_imp_ejson L_javascript`).
+* `sql_query_to_nra` — debug entry returning `(SQLAlg, NRAᵉ, optimised NRAᵉ)`.
+* **Theorem** `sql_query_to_imp_no_opt_is_sound`: for `opt = false`, the
+  ImpEJson program evaluates (via `imp_ejson_eval_top`) to a bag that is a
+  permutation of `eval_sql_query` (SQLFS semantics, three-valued logic
+  `Bool3.unknown3`, `contains_nulls`), for well-sorted, well-typed and
+  complete instances.
+* Not covered by the theorem: (1) `opt = true` (the `nraenv2imp_opt` path
+  runs Q*cert's NRAᵉ/NNRC/NNRSimp optimisers through the generic driver),
+  (2) `imp2JS` (ImpEJson → JsAst → JavaScript text, Q*cert's unverified
+  back end), (3) the JS runtime that implements the ImpEJson operators.
+* `Axiom FAAC : AxiomFloat.float_add_assoc_comm` instantiates the record
+  declared in `sqltonracert/src/jsql/aux/AxiomFloat.v`, i.e. assumes float
+  addition is associative and commutative. That file is explicit that this
+  is **false** for IEEE arithmetic, and that its use is confined to the
+  correctness of `sum` and `avg` on floats; the compiler's own correctness
+  and the other aggregates, functions and predicates do not depend on it.
+  The same file declares three further axioms it argues are valid but
+  unprovable because the functions are only realised at extraction:
+  `float_max_assoc`, `float_max_comm` and `float_of_int_pos`.
+
+Extraction (`src/extraction/SQLJSExtraction.v`):
+
+* `Extraction "extraction/sql_query_to_js.ml" ToEJson.sql_query_to_js ToEJson.sql_query_to_nra`
+  produces `src/extraction/sql_query_to_js.ml{,i}` (git-ignored, generated).
+* Number representation: `ExtrOcamlNatInt` and `ExtrOcamlZInt` map `nat` and
+  `Z` to OCaml native `int`; Q*cert's `ExtrOcamlFloatNatIntZInt` maps
+  `PrimFloat.float` to OCaml `float`. Strings are `char list`
+  (`ExtrOcamlString`). **No Zarith.** Consequences are in DECISIONS.md (D2).
+
+SQLFormalSemantics modules on the verified path (`with-floats`, `src/`):
+
+| Role | File | Entry point |
+|---|---|---|
+| SQLCoq syntax and semantics | `data/sql/Sql.v` | `eval_sql_query` (`Sql.v:672`) |
+| SQLCoq → SQLAlg | `data/sql/SqlAlgebra.v` | `sql_query_to_alg` (`SqlAlgebra.v:544`), sound by `sql_query_to_alg_is_sound` (`SqlAlgebra.v:1320`) |
+| Well-formedness check | `data/sql/SqlAlgebra.v` | `weak_well_formed_q` (`SqlAlgebra.v:634`), `well_formed_q` (`SqlAlgebra.v:3167`) |
+| Algebraic optimiser | `data/sql/SqlAlgebra.v` | `query_optim` (`SqlAlgebra.v:3463`), sound by `query_optim_is_sound` (`SqlAlgebra.v:3781`) |
+| Three-valued logic | `logic/Bool3.v` | `unknown3` |
+| Values, tuples, instances | `data/proof_of_concept/{Values,TuplesImpl,GenericInstance,SqlSyntax}.v` | — |
+| Sets and bags | `common/sets/{FiniteSet,FiniteBag,FiniteCollection}.v` | `Fset`, `Febag` |
+
+SQLToNRACert modules on the verified path (`main`, `src/jsql/`):
+
+| Role | File | Entry point |
+|---|---|---|
+| SQLAlg → NRAᵉ | `query/QueryToNRAEnv.v` | `query_to_nraenv_top` (`QueryToNRAEnv.v:3114`), sound by `query_to_nraenv_top_is_sound` (`QueryToNRAEnv.v:3116`) |
+| Translatability / well-formedness | `query/QueryToNRAEnv.v` | `is_translatable_q` (`:477`), `more_well_formed_q` (`:1459`) |
+| Formulas | `formula/FormulaToNRAEnv.v` | — |
+| Instances → NRAᵉ bindings | `instance/InstanceToNRAEnv.v` | `instance_to_bindings` (`:44`), `well_sorted_instance` (`:49`) |
+| Tuple/value model instantiation | `data/TnullTD.v`, `query/TnullQN.v`, `term/Tnull*.v`, `env/TnullEN.v` | the `TNull` instance used by dbcert |
+| Float axioms | `aux/AxiomFloat.v` | `float_max_assoc`, `float_max_comm`, `float_of_int_pos`, record `float_add_assoc_comm` |
+
+Q*cert modules on the verified path (tag `v2.1.1`, `compiler/core/`):
+
+| Stage | File | Entry point |
+|---|---|---|
+| Driver (verified path) | `Driver/CompCustom.v` | `compile_nraenv_to_imp_ejson_verified` |
+| Driver (generic path, optimisers) | `Driver/CompDriver.v` | `compile_from_source_target`, `driver_of_path` |
+| Correctness of the driver | `Driver/CompCorrectness.v` | `nraenv_to_imp_ejson_correct`, `compile_with_correct_driver_preserves_eval` |
+| NRAᵉ → NNRC | `Translation/Lang/NRAEnvtoNNRC.v` | `nraenv_to_nnrc_top` |
+| NNRC → NNRS | `Translation/Lang/NNRCtoNNRS.v` | `nnrc_to_nnrs_top` |
+| NNRS → NNRSimp | `Translation/Lang/NNRStoNNRSimp.v` | `nnrs_to_nnrs_imp_top` |
+| NNRSimp → ImpData | `Translation/Lang/NNRSimptoImpData.v` | `nnrs_imp_to_imp_data_top` |
+| ImpData → ImpEJson | `Translation/Lang/ImpDatatoImpEJson.v` | `imp_data_to_imp_ejson` |
+| ImpEJson → JsAst (unverified) | `Translation/Lang/ImpEJsontoJavaScriptAst.v` | `imp_ejson_to_js_ast` |
+| JsAst → JS text (unverified) | `Translation/Lang/JavaScriptAsttoJavaScript.v` | `js_ast_to_js_top` |
+| JS AST definition | JsAst repo, `coq/JsSyntax.v`, `coq/JsNumber.v` (v2.0.0) | — |
+| Enhanced model used by dbcert | `Compiler/Enhanced/EnhancedCompiler.v` | `EnhancedCompiler.QDriver.*` |
+| Q*cert extraction (its own OCaml lib) | `compiler/extraction/QcertExtraction.v` → `core.ml` | library `qcert_lib` (`compiler/dune`) |
+
+### (e) Library and CLI driver (dbcert, hand-written)
+
+`src/extraction/dbcert_lib.mli` is the compiler as a function:
+`compile_sql : ?optim:bool -> string -> (string, error) result` and
+`compile_all : ?optim:bool -> ?debug:bool -> string -> (query_result list, error) result`.
+It performs no I/O, so it can be linked into a js_of_ocaml build. A query
+is typed against the CREATE TABLE statements preceding it in the same
+string. `optim` defaults to `false`, the setting the soundness theorem
+covers. `error` mirrors `ToEJson.v`'s `result` constructor for
+constructor, with lexing, syntax and arity errors added.
+
+`src/extraction/dbcert.ml` is the command line interface and nothing more:
+argument parsing (`-output`, `-link`, `-optim`, `-verbose`), reading the
+input file, and writing `<base>[_<n>].js` with `Util.make_file`
+(`qcert/compiler/extraction/util.ml:100`). With `-link` it prepends
+`Dbcert_lib.runtime`, which is `qcert/compiler/lib/js_runtime.ml`, a string
+literal generated from `qcert/runtimes/javascript/qcert-runtime-{core,tostring,sql-date,uri}.js`
+(25 KB). It always appends `Dbcert_lib.module_exports`,
+`module.exports = { query };`.
+
+The pretty-printers in `src/extraction/sql_compiler.ml` write into a
+`Buffer.t`, not an `out_channel`, so that nothing on the compiling path
+does I/O; `string_of_query` and `string_of_nra` render them.
+
+`src/tests/test_compile_sql.ml` compiles the whole corpus through the
+library and compares it with the golden files the command line interface
+produced, which keeps the two from drifting apart. `make test` runs it and
+then `src/tests/run-golden.sh`.
+
+Other files in `src/extraction/`: `dbcertJS.ml` and `example.ml` are stale
+(they reference a `Compiler` module and an older `sql_query_to_js` signature
+and are not in `MLFILES`); they date from the initial import.
+
+### (f) Runtime and runner (dbcert, hand-written JavaScript)
+
+* `src/runtime/queryExec.js`: `inputDB(db)` boxes every table as
+  `{ $coll: rows, $length: n }` and every cell as `{ $left: v }` (non-null)
+  or `{ $right: null }` (NULL), with column keys prefixed `table.column`.
+  `outputTable` unboxes `$left/$right` and renames each output column to the
+  text after its last `_`. `queryExec(query, db) = outputTable(query(inputDB(db)))`.
+* `src/dbcertRun.js`: Node CLI, `require`s the compiled query and prints
+  `JSON.stringify(queryExec(query, db))`.
+* Runtime data model (from `qcert-runtime-core.js` at v2.1.1): integers are
+  boxed `{ $nat: n }` (JS number), floats are bare JS numbers, strings are JS
+  strings, collections `{ $coll, $length }`, sums `{ $left }`/`{ $right }`,
+  records are plain objects. Q*cert `master` later switched `$nat` to
+  `BigInt` (commit 25b2b61e), which is a runtime data-model change relative
+  to the pinned v2.1.1.
+
+Two glue behaviours worth flagging now (to be handled in Phase 3/4, not in
+the verified code):
+
+1. `inputRow` uses `row[column] ? {$left} : {$right}`, so `0`, `""` and
+   `false` are marshalled as NULL (`src/runtime/queryExec.js:20`).
+2. `outputRow` renames `count_b` to `b` (`column.split('_').pop()`,
+   `src/runtime/queryExec.js:41`), so user column names containing `_` are mangled.
+
+## 2. Extracted vs hand-written OCaml
+
+| Unit | Origin | Verified? |
+|---|---|---|
+| `src/extraction/sql_query_to_js.ml{,i}` (generated) | extracted from `ToEJson.v` + SQLFS + SQLToNRACert + Q*cert | proofs cover SQLCoq→ImpEJson (no optimisation) |
+| `qcert_lib` (`qcert/_build/.../qcert_lib.cmxa`): `core.ml` | extracted from Q*cert | partially (see qcert's `CompCorrectness.v`) |
+| `qcert_lib`: `compiler/lib/*.ml`, `compiler/extraction/{util,logger,sexp,...}.ml`, `js_runtime.ml` | hand-written | no |
+| `plugins_datacert.cmxa`: `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq` | hand-written OCaml in SQLToNRACert, no Coq API | no |
+| `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
+| `src/extraction/sql_compiler.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml` | hand-written (dbcert) | no |
+| `src/runtime/queryExec.js`, `src/dbcertRun.js` | hand-written (dbcert) | no |
+| `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
+
+## 3. Build graph (`src/Makefile`)
+
+1. `_CoqProject` = `_CoqProject.base` (`-R . DBCert`, `theories/ToEJson.v`,
+   `extraction/SQLJSExtraction.v`), `coq_makefile` → `Makefile.coq`.
+2. `make -f Makefile.coq` compiles `ToEJson.v` against installed
+   `Qcert`, `SQLFS`, `SQLToNRACert`, `JsAst` and runs the extraction, producing
+   `extraction/sql_query_to_js.ml{,i}`.
+3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str` compiles
+   `sql_query_to_js.ml`, `sql_compiler.ml`, `dbcert_lib.ml`, `dbcert.ml` against
+   `qcert_lib` (`-I +../coq-qcert -open Qcert_lib`) and `plugins_datacert`
+   (`-I +../coq/user-contrib/SQLToNRACert/plugins -open Plugins_datacert`).
+4. Link: `qcert_lib.cmxa` + Coq's `threads, dynlink, clib, config, lib,
+   gramlib, kernel, library, engine, pretyping, interp, proofs, parsing,
+   tactics, toplevel, printing, vernac, stm` + `plugins_datacert.cmxa`
+   + `-cclib -lunix` → native executable `dbcert`.
+5. `make install` copies `dbcert` next to `ocamlopt` in the opam switch.
+6. `make test` builds `test_compile_sql` from the same objects minus
+   `dbcert.cmx`, runs it, then runs `tests/run-golden.sh`.
+
+Dependencies that matter for a JavaScript build: `str`, `unix` (through Coq
+libs and `java_service.ml` in qcert), `calendar`, `uri`, and the whole of
+Coq's OCaml libraries through the plugin.
+
+## 4. Test corpus (`src/tests/`)
+
+* `simple/org{1..5}.sql` + `db1.json` / `db1big.json` (DBCert JSON with
+  `{$nat: n}` integers); `org{3,4,5}ala.sql` + `db1ala.json` /
+  `db1bigala.json` are the same queries written for alasql (`FROM ?`, plain
+  JSON) — an existing alasql comparison set.
+* `null/queries_null.sql` + `dbnull.json` (4 queries, expected results in
+  comments), `nested/queries_nested.sql` + `dbnested.json` (11 queries).
+* `unit.sql`: 60 statements exercising the accepted grammar, including
+  comments on constructs that are *not* supported (GROUP BY on expressions,
+  `IN` with the same alias on both sides).
+
+## 5. Upstream versions observed
+
+| Repo | Pinned | Current upstream |
+|---|---|---|
+| Q*cert | v2.1.1 (2021-09-10): Coq ≥ 8.11.0 < 8.13, OCaml ≥ 4.09.1, coq-jsast ≥ 2.0.0 | `master` e112de6 (2023-07-08): Coq ≥ 8.15 < 8.17, OCaml < 4.13, coq-jsast ≥ 3.0.0, `wasm` 1.0.1; 0 `Admitted` |
+| JsAst | 2.0.0 (2020-07-29): Coq ≥ 8.11.2 | v4.0.0 (2026-02-27): `rocq-core`/`rocq-stdlib` ≥ 9.0, published as `rocq-jsast.4.0.0`; v3.0.0 (2022-05) added a toplevel module and BigInt literals |
+| Coq | 8.11.2: OCaml ≥ 4.05 < 4.12 | Rocq 9.x |
+| OCaml | 4.09.1 (package now lives in `ocaml/opam-repository-archive`, with `alt-signal-stack.patch` for glibc ≥ 2.34) | 5.x |
+| js_of_ocaml | (qcert v2.1.1 builds `bin/qcertJS.js` with it) | 6.0.x accepts OCaml 4.08–4.14.2; `wasm_of_ocaml` 6.0.x needs OCaml ≥ 4.14 |

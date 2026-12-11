@@ -1,4 +1,6 @@
 *.vo
+*.vos
+*.vok
 *.glob
 *.aux
 *.cmi
@@ -13,15 +15,20 @@
 *~
 .lia.cache
 clean
-extraction/sql_query_to_js.ml
-extraction/sql_query_to_js.mli
+sql_query_to_js.ml
+sql_query_to_js.mli
+js_runtime.ml
 dbcert
 dbcert.byte
+test_compile_sql
 _CoqProject
 qcert
 dbcert-*
 
 _build/
+.depend.extr
+Makefile.coq
+Makefile.coq.conf
 eval_sql_query.ml
 eval_sql_query.mli
 

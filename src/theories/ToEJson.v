@@ -82,7 +82,7 @@ Section ToEJson.
 
   Variable basesort : relname -> Fset.set FAN.
 
-  Notation query_imp := (@query EnhancedRuntime.compiler_foreign_type bm enhanced_foreign_runtime enhanced_foreign_ejson enhanced_foreign_ejson_runtime enhanced_foreign_reduce_op).
+  Notation query_imp := (@query EnhancedRuntime.compiler_foreign_type bm enhanced_foreign_runtime enhanced_ejson enhanced_foreign_ejson_runtime_op enhanced_foreign_reduce_op).
   Notation query_sqlalg := (SqlAlgebra.query TNull relname).
   Notation sql_query_to_alg := (SqlAlgebra.sql_query_to_alg (T:=TNull) basesort).
   Notation query_to_nraenv_top := (@query_to_nraenv_top _ _ tnull_frt tnull_TD tnull_SN tnull_EN tnull_AN tnull_FTN tnull_ATN (tnull_IN basesort) _ tnull_PN (tnull_FN basesort)).
@@ -234,9 +234,9 @@ Section ToEJson.
                                                     (tnull_IN basesort) i)).
     intros [ | | | | |dq| | | | | ]; auto.
     intros HNRAeval. apply Permutation_trans, permutation_bagT_eq, Febag.equal_sym.
-    erewrite Febag.equal_eq_1; [ |apply query_optim_is_sound, contains_nulls_eq].
+    erewrite Febag.equal_eq_1; [ |apply query_optim_is_sound; exact contains_nulls_eq].
     apply sql_query_to_alg_is_sound; auto.
-    - apply contains_nulls_eq.
+    - exact contains_nulls_eq.
     - now apply well_sorted_instance_well_sorted_sql_table.
     - intros; contradiction.
   Qed.
