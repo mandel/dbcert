@@ -16,10 +16,17 @@
 
 (*** Glue around the extracted compiler ***)
 
+(* Coq strings are extracted as native OCaml strings (see
+   SQLJSExtraction.v), so converting between the parser's strings and the
+   extracted ones is the identity.  The two names keep each crossing of the
+   boundary visible. *)
+let coq_string_of_string (s : string) : string = s
+let string_of_coq_string (s : string) : string = s
+
 (** Glue for SELECT queries **)
 
 let relname_to_extracted : Basics.relname -> Sql_query_to_js.relname
-  = Util.char_list_of_string
+  = coq_string_of_string
 
 let set_op_to_extracted : Basics.set_op -> Sql_query_to_js.set_op = function
   | Basics.Union -> Sql_query_to_js.Union
@@ -35,10 +42,10 @@ let quantifier_to_extracted : Basics.quantifier -> Sql_query_to_js.quantifier = 
   | Basics.Exists_F -> Sql_query_to_js.Exists_F
 
 let typed_aname_to_extracted : Basics.typed_aname -> Sql_query_to_js.Tuple.attribute = function
-  | (n, Basics.TInt) -> Obj.magic (Sql_query_to_js.Attr_Z (Util.char_list_of_string n))
-  | (n, Basics.TString) -> Obj.magic (Sql_query_to_js.Attr_string (Util.char_list_of_string n))
-  | (n, Basics.TBool) -> Obj.magic (Sql_query_to_js.Attr_bool (Util.char_list_of_string n))
-  | (n, Basics.TDouble) -> Obj.magic (Sql_query_to_js.Attr_float (Util.char_list_of_string n))
+  | (n, Basics.TInt) -> Obj.magic (Sql_query_to_js.Attr_Z (coq_string_of_string n))
+  | (n, Basics.TString) -> Obj.magic (Sql_query_to_js.Attr_string (coq_string_of_string n))
+  | (n, Basics.TBool) -> Obj.magic (Sql_query_to_js.Attr_bool (coq_string_of_string n))
+  | (n, Basics.TDouble) -> Obj.magic (Sql_query_to_js.Attr_float (coq_string_of_string n))
 
 let typed_attribute_name_to_extracted : Basics.typed_attribute_name -> Sql_query_to_js.Tuple.attribute =
   fun ((r, n), ty) ->
@@ -46,7 +53,7 @@ let typed_attribute_name_to_extracted : Basics.typed_attribute_name -> Sql_query
   typed_aname_to_extracted (n, ty)
 
 let symb_to_extracted : Basics.symb -> int -> Basics.coltype -> Sql_query_to_js.Tuple.symbol =
-  fun s a t -> Obj.magic (Sql_query_to_js.Symbol (Util.char_list_of_string (Basics.string_of_symb s a t)))
+  fun s a t -> Obj.magic (Sql_query_to_js.Symbol (coq_string_of_string (Basics.string_of_symb s a t)))
 
 let predicate_to_extracted : Basics.predicate -> Sql_query_to_js.aggterm list -> Basics.coltype -> Sql_query_to_js.Tuple.predicate * Sql_query_to_js.aggterm list =
   fun p l t ->
@@ -66,17 +73,17 @@ let predicate_to_extracted : Basics.predicate -> Sql_query_to_js.aggterm list ->
       | "<>" -> ("<>", l)
       | p -> (p, l)
   in
-  (Obj.magic (Util.char_list_of_string p), l)
+  (Obj.magic (coq_string_of_string p), l)
 
 let aggregate_to_extracted : Basics.aggregate -> Basics.coltype -> Sql_query_to_js.Tuple.aggregate =
-  fun a t -> Obj.magic (Util.char_list_of_string (Basics.string_of_aggregate a t))
+  fun a t -> Obj.magic (coq_string_of_string (Basics.string_of_aggregate a t))
 
 let value_to_extracted : Basics.value -> Sql_query_to_js.Tuple.value =
   fun v -> Obj.magic (
                match v with
                  (* We consider NULL values as untyped, and put them into bool values *)
                  | Basics.VNull -> Sql_query_to_js.NullValues.Value_bool None
-                 | Basics.VString s -> Sql_query_to_js.NullValues.Value_string (Some (Util.char_list_of_string s))
+                 | Basics.VString s -> Sql_query_to_js.NullValues.Value_string (Some (coq_string_of_string s))
                  | Basics.VInt i -> Sql_query_to_js.NullValues.Value_Z (Some i)
                  | Basics.VBool b -> Sql_query_to_js.NullValues.Value_bool (Some b)
                  | Basics.VFloat f -> Sql_query_to_js.NullValues.Value_float (Some f)
@@ -145,7 +152,7 @@ and sql_formula_to_extracted : ToCoq.sql_query Coq_sql_algebra.sql_formula -> Sq
      (* Currently, only, =, < and <= are correctly extracted *)
      (* TODO: remove when predicates are not exported to binops but to
         any NRAEnv expression *)
-     Sql_query_to_js.Sql_Quant (quantifier_to_extracted quant, Obj.magic (Util.char_list_of_string p), List.map aggterm_to_extracted l, sql_query_to_extracted q)
+     Sql_query_to_js.Sql_Quant (quantifier_to_extracted quant, Obj.magic (coq_string_of_string p), List.map aggterm_to_extracted l, sql_query_to_extracted q)
   | Coq_sql_algebra.Sql_In ((Coq_sql_algebra.Select_List l), q) -> Sql_query_to_js.Sql_In (List.map select_to_extracted l, sql_query_to_extracted q)
   | Coq_sql_algebra.Sql_In _ -> assert false
   | Coq_sql_algebra.Sql_Exists q -> Sql_query_to_js.Sql_Exists (sql_query_to_extracted q)
@@ -155,12 +162,12 @@ and sql_formula_to_extracted : ToCoq.sql_query Coq_sql_algebra.sql_formula -> Sq
 
 let schema_to_extracted schema =
   fun r0 ->
-  let r = Util.string r0 in
+  let r = string_of_coq_string r0 in
   try
     let attributes = List.assoc r schema in
     let la = List.map (fun (a, ty) ->
-                 let a = Util.char_list_of_string ("."^a) in
-                 let ra = r0@a in
+                 let a = coq_string_of_string ("."^a) in
+                 let ra = r0 ^ a in
                  match ty with
                    | Basics.TString -> Sql_query_to_js.Attr_string ra
                    | Basics.TInt -> Sql_query_to_js.Attr_Z ra
@@ -196,7 +203,7 @@ let pp_option elt out = function
 let pp_pair elt1 elt2 out (x,y) = Printf.bprintf out "(%a,%a)" elt1 x elt2 y
 
 let pp_bool out b = Printf.bprintf out "%B" b
-let pp_char_list out s = Printf.bprintf out "%s" (Util.string s)
+let pp_char_list out s = Printf.bprintf out "%s" (string_of_coq_string s)
 let pp_int out i = Printf.bprintf out "%d" i
 let pp_float out f = Printf.bprintf out "%f" f
 
@@ -208,13 +215,13 @@ let pp_set_op out = function
 
 let pp_tuple_attribute out (n:Sql_query_to_js.Tuple.attribute) =
   match Obj.magic n with
-    | Sql_query_to_js.Attr_Z n -> Printf.bprintf out "(Attr_Z \"%s\"%%string)" (Util.string n)
-    | Sql_query_to_js.Attr_string n -> Printf.bprintf out "(Attr_string \"%s\"%%string)" (Util.string n)
-    | Sql_query_to_js.Attr_bool n -> Printf.bprintf out "(Attr_bool \"%s\"%%string)" (Util.string n)
-    | Sql_query_to_js.Attr_float n -> Printf.bprintf out "(Attr_float \"%s\"%%string)" (Util.string n)
+    | Sql_query_to_js.Attr_Z n -> Printf.bprintf out "(Attr_Z \"%s\"%%string)" (string_of_coq_string n)
+    | Sql_query_to_js.Attr_string n -> Printf.bprintf out "(Attr_string \"%s\"%%string)" (string_of_coq_string n)
+    | Sql_query_to_js.Attr_bool n -> Printf.bprintf out "(Attr_bool \"%s\"%%string)" (string_of_coq_string n)
+    | Sql_query_to_js.Attr_float n -> Printf.bprintf out "(Attr_float \"%s\"%%string)" (string_of_coq_string n)
 
 let pp_tuple_aggregate out (a:Sql_query_to_js.Tuple.aggregate) =
-  Printf.bprintf out "%s" (Util.string (Obj.magic a))
+  Printf.bprintf out "%s" (string_of_coq_string (Obj.magic a))
 
 let pp_tuple_value out (v:Sql_query_to_js.Tuple.value) =
   match Obj.magic v with
@@ -225,11 +232,11 @@ let pp_tuple_value out (v:Sql_query_to_js.Tuple.value) =
 
 let pp_tuple_symbol out (s:Sql_query_to_js.Tuple.symbol) =
   match Obj.magic s with
-    | Sql_query_to_js.Symbol s -> Printf.bprintf out "(Symbol \"%s\"%%string)" (Util.string s)
+    | Sql_query_to_js.Symbol s -> Printf.bprintf out "(Symbol \"%s\"%%string)" (string_of_coq_string s)
     | Sql_query_to_js.CstVal v -> Printf.bprintf out "(CstVal %a)" pp_tuple_value v
 
 let pp_tuple_predicate out (p:Sql_query_to_js.Tuple.predicate) =
-  Printf.bprintf out "(Predicate \"%s\"%%string)" (Util.string (Obj.magic p))
+  Printf.bprintf out "(Predicate \"%s\"%%string)" (string_of_coq_string (Obj.magic p))
 
 let rec pp_funterm (out:Buffer.t) : Sql_query_to_js.funterm -> unit = function
   | Sql_query_to_js.F_Constant v -> Printf.bprintf out "(F_Constant %a)" pp_tuple_value v
@@ -256,10 +263,10 @@ let pp_quantifier out = function
   | Sql_query_to_js.Forall_F -> Printf.bprintf out "Forall_F"
   | Sql_query_to_js.Exists_F -> Printf.bprintf out "Exists_F"
 
-let rec pp_query out (q:Sql_query_to_js.relname Sql_query_to_js.query0) =
+let rec pp_query out (q:Sql_query_to_js.relname Sql_query_to_js.query1) =
   match q with
     | Sql_query_to_js.Q_Empty_Tuple -> Printf.bprintf out "Q_Empty_Tuple"
-    | Sql_query_to_js.Q_Table r -> Printf.bprintf out "(Q_Table (Rel \"%s\"%%string))" (Util.string r)
+    | Sql_query_to_js.Q_Table r -> Printf.bprintf out "(Q_Table (Rel \"%s\"%%string))" (string_of_coq_string r)
     | Sql_query_to_js.Q_Set (op, q1, q2) -> Printf.bprintf out "(Q_Set %a %a %a)" pp_set_op op pp_query q1 pp_query q2
     | Sql_query_to_js.Q_NaturalJoin (q1, q2) -> Printf.bprintf out "(Q_NaturalJoin %a %a)" pp_query q1 pp_query q2
     | Sql_query_to_js.Q_Pi (pi, q) -> Printf.bprintf out "(Q_Pi (_Select_List %a) %a)" pp__select_list pi pp_query q

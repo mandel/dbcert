@@ -17,6 +17,7 @@
 clean
 sql_query_to_js.ml
 sql_query_to_js.mli
+js_runtime.ml
 dbcert
 dbcert.byte
 test_compile_sql

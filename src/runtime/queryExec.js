@@ -14,10 +14,38 @@
 
 /** Copyright 2019 : Jerome Simeon */
 
+/* Integers.  Q*cert v2.1.1 boxed them as { $nat: n }; Q*cert master
+ * represents them as JavaScript BigInt.  dbcert keeps { $nat: n } as its
+ * external encoding, the one its databases and results use, and converts
+ * at this boundary.  An integer result that a JSON number cannot hold
+ * exactly is an error, not a silently rounded value. */
+function natIn(v) {
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(natIn);
+    const keys = Object.keys(v);
+    if (keys.length === 1 && keys[0] === '$nat') return BigInt(v['$nat']);
+    const output = {};
+    for (const k of keys) output[k] = natIn(v[k]);
+    return output;
+}
+function natOut(v) {
+    if (typeof v === 'bigint') {
+        if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER)) {
+            throw new RangeError('dbcert: integer result ' + v + ' does not fit in a JSON number');
+        }
+        return { '$nat': Number(v) };
+    }
+    if (v === null || typeof v !== 'object') return v;
+    if (Array.isArray(v)) return v.map(natOut);
+    const output = {};
+    for (const k in v) output[k] = natOut(v[k]);
+    return output;
+}
+
 function inputRow(tableName,row) {
     const output = {};
     for (column in row) {
-        output[tableName + '.' + column] = row[column] ? { '$left' : row[column] } : { '$right' : null };
+        output[tableName + '.' + column] = row[column] ? { '$left' : natIn(row[column]) } : { '$right' : null };
     }
     return output;
 }
@@ -42,9 +70,9 @@ function outputRow(row) {
         } catch(err) {
             newColumn = column;
         }
-        output[newColumn] =
+        output[newColumn] = natOut(
             Object.prototype.hasOwnProperty.call(row[column],'$left')
-            ? row[column]['$left'] : row[column]['$right'];
+            ? row[column]['$left'] : row[column]['$right']);
     }
     return output;
 }

@@ -21,21 +21,19 @@ proofextr: Makefile.coq
 PROGRAM=dbcert
 
 MLIFILES=extraction/sql_query_to_js.mli extraction/dbcert_lib.mli
-MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/dbcert_lib.ml extraction/dbcert.ml
+MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
 
 CMI=$(MLIFILES:%.mli=%.cmi)
 CMX=$(MLFILES:%.ml=%.cmx)
 CMO=$(MLFILES:%.ml=%.cmo)
-QCMX=qcert_lib.cmxa
-DCMX=plugins_datacert.cmxa
-CCMX=threads.cmxa dynlink.cmxa clib.cmxa config.cmxa lib.cmxa gramlib.cmxa kernel.cmxa library.cmxa engine.cmxa pretyping.cmxa interp.cmxa proofs.cmxa parsing.cmxa tactics.cmxa toplevel.cmxa printing.cmxa vernac.cmxa stm.cmxa
+# Rocq 9 installs Q*cert, the SQLToNRACert plugin and Rocq's own OCaml
+# libraries as findlib packages, so they are linked by name rather than by
+# path and archive list.
+OTHERLIB=-linkpkg -package calendar,uri,str,coq-qcert,plugins_datacert.plugin,rocq-runtime.vernac
+QCERTLIB=-open Qcert_lib
+DCERTLIB=-open Plugins_datacert -I ./extraction
 
-OTHERLIB=-linkpkg -package calendar,uri,str
-QCERTLIB=-I +../coq-qcert -open Qcert_lib
-DCERTLIB=-I +../coq/user-contrib/SQLToNRACert/plugins -open Plugins_datacert -I ./extraction
-COQLIB=-I +threads -I +../coq/gramlib/.pack -I +../coq/proofs -I +../coq/library -I +../coq/user-contrib -I +../coq/vernac -I +../coq/stm -I +../coq/pretyping -I +../coq/config -I +../coq/printing -I +../coq/lib -I +../coq/interp -I +../coq/clib -I +../coq/parsing -I +../coq/engine -I +../coq/toplevel -I +../coq/tactics -I +../coq/kernel -I +../coq/kernel/byterun
-
-FLAGS=-rectypes
+FLAGS=-rectypes -thread
 COMPILEFLAGS=-cclib -lunix
 
 OCAMLC=ocamlfind ocamlc
@@ -43,6 +41,21 @@ OCAMLOPT=ocamlfind ocamlopt
 OCAMLDEP=ocamlfind ocamldep -I extraction
 
 cli: $(PROGRAM)
+
+## The Q*cert JavaScript runtime, embedded for -link
+
+# Q*cert v2.1.1 shipped its JavaScript runtime inside qcert_lib as the
+# module Js_runtime.  Q*cert master no longer does, and its runtime has
+# changed to match its code generator, so dbcert embeds it itself, from the
+# Q*cert source tree it is built against, with v2.1.1's own recipe: the four
+# files concatenated in this order and wrapped as an OCaml string.
+QCERT_JS_RUNTIME=$(QCERT)/runtimes/javascript/runtime
+JS_RUNTIME_FILES=$(addprefix $(QCERT_JS_RUNTIME)/qcert-runtime-,core.js tostring.js sql-date.js uri.js)
+
+extraction/js_runtime.ml: $(JS_RUNTIME_FILES)
+	@if [ -z "$(QCERT)" ]; then \
+	  echo "Set QCERT to the Q*cert source tree, e.g. make QCERT=../../qcert" >&2; exit 1; fi
+	(echo "let runtime = {runtime|"; cat $(JS_RUNTIME_FILES); echo '|runtime}') > $@
 
 .SUFFIXES:.ml .mli .cmo .cmi .cmx
 
@@ -55,7 +68,7 @@ cli: $(PROGRAM)
 .ml.cmo:
 	$(OCAMLC) -c $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB) $<
 
-LINK=$(OCAMLOPT) $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(COQLIB) $(DCERTLIB) $(COMPILEFLAGS) $(QCMX) $(CCMX) $(DCMX)
+LINK=$(OCAMLOPT) $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB) $(COMPILEFLAGS)
 
 $(PROGRAM): $(CMI) $(CMO) $(CMX)
 	$(LINK) -o $@ $(CMX)
