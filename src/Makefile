@@ -100,9 +100,13 @@ $(TESTPROGRAM): $(CMI) $(CMO) $(LIBCMX) tests/$(TESTPROGRAM).ml
 # Compile every test query through the library and compare with the
 # golden files, then replay the same corpus through the command line
 # interface and the Node runner.
-test: $(PROGRAM) $(TESTPROGRAM)
+test: test-runtime $(PROGRAM) $(TESTPROGRAM)
 	./$(TESTPROGRAM)
 	./tests/run-golden.sh
+
+# The JavaScript runtime on its own: needs Node.js only, not the compiler.
+test-runtime:
+	node tests/test_queryExec.js
 
 # Install dbcert
 BIN=$(dir $(shell which ocamlopt))
