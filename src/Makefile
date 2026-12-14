@@ -29,7 +29,7 @@ CMO=$(MLFILES:%.ml=%.cmo)
 # Rocq 9 installs Q*cert, the SQLToNRACert plugin and Rocq's own OCaml
 # libraries as findlib packages, so they are linked by name rather than by
 # path and archive list.
-OTHERLIB=-linkpkg -package calendar,uri,str,coq-qcert,plugins_datacert.plugin,rocq-runtime.vernac
+OTHERLIB=-linkpkg -package calendar,uri,str,coq-qcert$(JS_RUNTIME_PKG),plugins_datacert.plugin,rocq-runtime.vernac
 QCERTLIB=-open Qcert_lib
 DCERTLIB=-open Plugins_datacert -I ./extraction
 
@@ -45,17 +45,31 @@ cli: $(PROGRAM)
 ## The Q*cert JavaScript runtime, embedded for -link
 
 # Q*cert v2.1.1 shipped its JavaScript runtime inside qcert_lib as the
-# module Js_runtime.  Q*cert master no longer does, and its runtime has
-# changed to match its code generator, so dbcert embeds it itself, from the
-# Q*cert source tree it is built against, with v2.1.1's own recipe: the four
-# files concatenated in this order and wrapped as an OCaml string.
+# module Js_runtime.  Q*cert master installs it instead as the findlib
+# library coq-qcert.runtime.javascript (module Javascript_runtime), built
+# with v2.1.1's own recipe, and extraction/js_runtime.ml just names it.
+#
+# Fallback, for a Q*cert that predates that library: set QCERT to its
+# source tree, and the runtime is generated from it with the same recipe.
+# Either way the file is only replaced when its contents change, so that
+# switching between the two cannot leave a stale one behind.
+ifeq ($(QCERT),)
+JS_RUNTIME_PKG=,coq-qcert.runtime.javascript
+
+extraction/js_runtime.ml: FORCE
+	echo 'let runtime = Javascript_runtime.runtime' > $@.tmp
+	cmp -s $@.tmp $@ && rm -f $@.tmp || mv $@.tmp $@
+else
 QCERT_JS_RUNTIME=$(QCERT)/runtimes/javascript/runtime
 JS_RUNTIME_FILES=$(addprefix $(QCERT_JS_RUNTIME)/qcert-runtime-,core.js tostring.js sql-date.js uri.js)
 
-extraction/js_runtime.ml: $(JS_RUNTIME_FILES)
-	@if [ -z "$(QCERT)" ]; then \
-	  echo "Set QCERT to the Q*cert source tree, e.g. make QCERT=../../qcert" >&2; exit 1; fi
-	(echo "let runtime = {runtime|"; cat $(JS_RUNTIME_FILES); echo '|runtime}') > $@
+extraction/js_runtime.ml: $(JS_RUNTIME_FILES) FORCE
+	(echo "let runtime = {runtime|"; cat $(JS_RUNTIME_FILES); echo '|runtime}') > $@.tmp
+	cmp -s $@.tmp $@ && rm -f $@.tmp || mv $@.tmp $@
+endif
+
+FORCE:
+.PHONY: FORCE
 
 .SUFFIXES:.ml .mli .cmo .cmi .cmx
 

@@ -1,0 +1,77 @@
+From 248667c5eb8000b73445b32d85dea9340bf02b5a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 21:43:28 +0000
+Subject: [PATCH] Install the JavaScript runtime as
+ coq-qcert.runtime.javascript
+
+Q*cert v2.1.1 shipped its JavaScript runtime inside qcert_lib as the
+module Js_runtime (built from runtimes/javascript/Makefile), so that OCaml
+programs could link the runtime into the JavaScript they generate.
+master dropped that module, and nothing installs the runtime any more: a
+downstream compiler such as DBCert can only get it from a Q*cert source
+checkout.
+
+This adds a dune library next to coq-qcert.runtime.assemblyscript, which
+already does the same for the WebAssembly runtime:
+
+  findlib: coq-qcert.runtime.javascript
+  module:  Javascript_runtime
+  value:   runtime : string
+
+It concatenates the four runtime/qcert-runtime-*.js files in the order
+v2.1.1 used, with v2.1.1's wrapper, so the string is byte-identical to
+what v2.1.1's recipe produces from the same files (checked with cmp).
+qcert_lib does not depend on it, so nothing changes for existing users;
+it is built and installed by "dune build -p coq-qcert" with no new
+dependencies.
+
+Tested with DBCert: linked by package name, its test suite passes
+(85 unit checks, 8 golden cases) and "dbcert -link" output is
+byte-identical to the one built from the source tree.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01MK9e3VGJyteHa5eRu2ZhPg
+---
+ runtimes/javascript/dune | 30 ++++++++++++++++++++++++++++++
+ 1 file changed, 30 insertions(+)
+ create mode 100644 runtimes/javascript/dune
+
+diff --git a/runtimes/javascript/dune b/runtimes/javascript/dune
+new file mode 100644
+index 00000000..fc05b903
+--- /dev/null
++++ b/runtimes/javascript/dune
+@@ -0,0 +1,30 @@
++; The JavaScript runtime as an OCaml string, for OCaml programs that link
++; the runtime into the JavaScript they generate.  Q*cert v2.1.1 provided
++; this as the Js_runtime module of qcert_lib; this library provides it
++; again, alongside coq-qcert.runtime.assemblyscript, which does the same
++; for the WebAssembly runtime.  The files are concatenated in the order
++; v2.1.1 used.
++
++(library
++  (name javascript_runtime)
++  (public_name coq-qcert.runtime.javascript))
++
++(include_subdirs no)
++(data_only_dirs node_modules lib runtime)
++
++(rule
++  (target javascript_runtime.ml)
++  (deps
++    runtime/qcert-runtime-core.js
++    runtime/qcert-runtime-tostring.js
++    runtime/qcert-runtime-sql-date.js
++    runtime/qcert-runtime-uri.js)
++  (action
++    (with-stdout-to
++      javascript_runtime.ml
++      (progn (echo "let runtime = {runtime|\n")
++             (cat runtime/qcert-runtime-core.js)
++             (cat runtime/qcert-runtime-tostring.js)
++             (cat runtime/qcert-runtime-sql-date.js)
++             (cat runtime/qcert-runtime-uri.js)
++             (echo "|runtime}\n")))))
+-- 
+2.43.0
+
