@@ -146,7 +146,7 @@ that environment begins at step 3.
   the four extraction realizers are approved; README and opam now pin the
   `mandel` forks (D31); the JavaScript runtime is upstreamed as a Q*cert
   library (D30); the `queryExec.js` NULL bug gets its own PR (D32).
-* Open PRs, in merge order (mandel/qcert#2 merged 2026-12-14): mandel/qcert#3, then
+* Open PRs, in merge order (mandel/qcert#2 and #3 merged 2026-12-14):
   mandel/SQLFormalSemantics#1, mandel/sqltonracert#1, and dbcert#1.
   The NULL fix is independent of all of them.
 * The opam files of all four repositories are written but not exercised
