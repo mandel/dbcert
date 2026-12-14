@@ -9,7 +9,7 @@ Each patch is against the upstream commit named in its header.
 | `qcert-rocq9-wip.patch` | `github.com/querycert/qcert` | `master` @ e112de6 | complete; merged into the `qcert-master-e112de6d` branch of the `mandel/qcert` fork ([mandel/qcert#1](https://github.com/mandel/qcert/pull/1)); not yet proposed to `querycert/qcert` |
 | `sqlformalsemantics-rocq9.patch` | SQLFormalSemantics (mirror `mandel/sqlformalsemantics`) | `with-floats` @ ed00030 | complete; open as [mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1) |
 | `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; open as [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1) |
-| `qcert-js-runtime-lib.patch` | Q*cert (fork `mandel/qcert`) | `qcert-master-e112de6d` @ 27555a6 | open as [mandel/qcert#2](https://github.com/mandel/qcert/pull/2): installs the JavaScript runtime as `coq-qcert.runtime.javascript` |
+| `qcert-js-runtime-lib.patch` | Q*cert (fork `mandel/qcert`) | `qcert-master-e112de6d` @ 27555a6 | merged as [mandel/qcert#2](https://github.com/mandel/qcert/pull/2) (2026-12-14): installs the JavaScript runtime as `coq-qcert.runtime.javascript` |
 | `qcert-opam-rocq9.patch` | Q*cert (fork `mandel/qcert`) | `qcert-master-e112de6d` @ 27555a6 | open as [mandel/qcert#3](https://github.com/mandel/qcert/pull/3): `coq-qcert.opam` for Rocq 9 |
 
 The first three apply in that order: SQLFormalSemantics needs the ported
