@@ -1,1 +1,3 @@
 *.js
+# Hand-written tests, not compiler output
+!test_queryExec.js

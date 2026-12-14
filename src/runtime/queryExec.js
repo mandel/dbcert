@@ -17,7 +17,11 @@
 function inputRow(tableName,row) {
     const output = {};
     for (column in row) {
-        output[tableName + '.' + column] = row[column] ? { '$left' : row[column] } : { '$right' : null };
+        // SQL NULL is null (or undefined, which JSON cannot carry); 0, ""
+        // and false are values, so this must not be a truthiness test.
+        const value = row[column];
+        output[tableName + '.' + column] =
+            (value === null || value === undefined) ? { '$right' : null } : { '$left' : value };
     }
     return output;
 }

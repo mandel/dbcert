@@ -84,9 +84,13 @@ ifneq ($(QCERT),)
 	(echo "-R $(QCERT)/compiler/core Qcert";) >> _CoqProject
 endif
 
-test:
+test: test-runtime
 	./dbcert -link tests/simple/org1.sql
 	node ./dbcertRun.js tests/simple/org1.js tests/simple/db1.json
+
+# The JavaScript runtime on its own: needs Node.js only, not the compiler.
+test-runtime:
+	node tests/test_queryExec.js
 
 package:
 	rm -rf ./$(DBNAME)
