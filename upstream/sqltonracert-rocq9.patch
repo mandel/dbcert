@@ -1,3 +1,28 @@
+diff --git a/coq-sqltonracert.opam b/coq-sqltonracert.opam
+index d5dd143..f9505fc 100644
+--- a/coq-sqltonracert.opam
++++ b/coq-sqltonracert.opam
+@@ -16,14 +16,16 @@ install: [
+   [make "install"]
+ ]
+ depends: [
+-  "coq" {= "8.11.2"}
+-  "coq-jsast" {>= "2.0.0" & < "3~"}
++  "rocq-core" {>= "9.0.0" & < "9.1~"}
++  "rocq-stdlib" {>= "9.0.0"}
++  "rocq-jsast" {>= "3.0.0"}
+   "coq-qcert"
+   "coq-sqlformalsemantics"
+ ]
+ pin-depends: [
+-  [ "coq-qcert.2.1.1" "git+https://github.com/querycert/qcert.git#v2.1.1" ]
+-  [ "coq-sqlformalsemantics.dev" "git+https://framagit.org/formaldata/sqlformalsemantics.git#with-floats" ]
++  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#qcert-master-e112de6d" ]
++  [ "rocq-jsast.3.0.0" "git+https://github.com/querycert/jsast.git#v4.0.0" ]
++  [ "coq-sqlformalsemantics.dev" "git+https://github.com/mandel/SQLFormalSemantics.git#with-floats" ]
+ ]
+ tags: [
+   "category:Miscellaneous/Coq Extensions"
 diff --git a/src/Makefile b/src/Makefile
 index 1ddfd0d..07b55a1 100644
 --- a/src/Makefile

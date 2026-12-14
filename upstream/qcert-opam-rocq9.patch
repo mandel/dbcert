@@ -1,0 +1,47 @@
+From 68b599605a9a4ec617ba09b5db73947ca1260585 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 14 Dec 2026 21:45:25 +0000
+Subject: [PATCH] coq-qcert.opam: depend on Rocq 9.0 and rocq-jsast
+
+The Rocq 9 port (#1) changed the sources but not the package metadata,
+which still asked for coq >= 8.15 & < 8.17 and coq-jsast, so opam could
+not install the ported tree.
+
+- coq becomes rocq-core and rocq-stdlib, both >= 9.0.0, the split Rocq 9
+  ships as, with rocq-core bounded below 9.1 because 9.0.0 is the only
+  version the port was built and checked with.
+- coq-jsast becomes rocq-jsast, the name JsAst v4.0.0 (the Rocq 9
+  release the port builds against) is published under.  Its opam file
+  still carries version 3.0.0, so the lower bound is unchanged.
+
+The OCaml bound is left at < 4.13: it comes from wasm 1.0.1, whose own
+opam file requires it, and Rocq 9.0 accepts OCaml from 4.09.  The install
+paths are unchanged in Rocq 9 (coqc -where is still <lib>/coq).
+
+Not exercised with opam, which is not available where this was written.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01MK9e3VGJyteHa5eRu2ZhPg
+---
+ coq-qcert.opam | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
+
+diff --git a/coq-qcert.opam b/coq-qcert.opam
+index 0fed6faf..25fcbe42 100644
+--- a/coq-qcert.opam
++++ b/coq-qcert.opam
+@@ -29,8 +29,9 @@ depends: [
+   "ocaml" {>= "4.09.1" & < "4.13"}
+   "ocamlfind"
+   "dune"
+-  "coq" {>= "8.15.0" & < "8.17"}
+-  "coq-jsast" {>= "3.0.0"}
++  "rocq-core" {>= "9.0.0" & < "9.1~"}
++  "rocq-stdlib" {>= "9.0.0"}
++  "rocq-jsast" {>= "3.0.0"}
+   "menhir"
+   "base64"
+   "js_of_ocaml"
+-- 
+2.43.0
+

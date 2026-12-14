@@ -5,62 +5,58 @@ A runtime and a runner for [the Coq certified compiler from SQL to JavaScript](h
 
 ## Requirements
 
-This work is known to compile with Node.js 10, OCaml-4.09.1, Coq-8.11.*, and JsAst-2.0.0.
+This version builds with Rocq 9.0.0 and its standard library, OCaml
+4.14.1, JsAst 4.0.0 and Node.js 22, against the Rocq 9 ports of its three
+dependencies. Until those ports are accepted upstream, they come from these
+forks, which `coq-dbcert.opam` pins:
+
+| Dependency | Repository | Branch |
+|---|---|---|
+| Q*cert | https://github.com/mandel/qcert | `qcert-master-e112de6d` |
+| SQLFormalSemantics | https://github.com/mandel/SQLFormalSemantics | `with-floats` |
+| SQLToNRACert | https://github.com/mandel/sqltonracert | `main` |
+
+The version for Coq 8.11.2 and Q*cert v2.1.1 is commit `74641df`.
 
 ### Install Node.js
 
-https://nodejs.org/en/download/releases/
+https://nodejs.org/en/download/
 
 ### Install Opam
+
+Q*cert depends on `wasm` 1.0.1, whose opam package requires OCaml < 4.13,
+so create the switch with OCaml 4.12:
 
 ```
 sudo curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh > install.sh
 echo | sudo sh install.sh
 eval $(opam env)
-opam switch create 4.09.1 || true
-opam switch set 4.09.1
+opam switch create 4.12.1 || true
+opam switch set 4.12.1
 opam update || true
 ```
 
-### Prepare Coq dependencies
+### Prepare Rocq dependencies
 ```
 opam repo add coq-released https://coq.inria.fr/opam/released
 ```
 
-<!-- ### Install OCaml dependencies -->
-
-<!-- ``` -->
-<!-- opam install -y --jobs=2 dune menhir base64 js_of_ocaml js_of_ocaml-ppx re calendar uri -->
-<!-- ``` -->
-
-<!-- ### Install Coq dependencies -->
-
-<!-- ``` -->
-<!-- opam repo add coq-released https://coq.inria.fr/opam/released -->
-<!-- opam install -y coq.8.11.2 coq-jsast.2.0.0 -->
-<!-- ``` -->
-
-<!-- ### Install Q*cert -->
-
-<!-- You need [Q*Cert](https://github.com/querycert/qcert), on the branch `master`. -->
-
-<!-- You have to set the path to Q*cert in the `Makefile.conf` file. -->
-
 ### Compilation
 
-Have OCaml and Coq executables in your path:
+Have OCaml and Rocq executables in your path:
 
 ```
 opam install -y .
 ```
 
-<!-- ## Tests -->
+### Building from a source checkout
 
-<!-- After compilation try the compiler with: -->
-
-<!-- ``` -->
-<!-- make test -->
-<!-- ``` -->
+With Q*cert, SQLFormalSemantics and SQLToNRACert installed, `make` builds
+the `dbcert` executable and `make -C src test` runs the tests. dbcert
+links Q*cert's JavaScript runtime as the findlib library
+`coq-qcert.runtime.javascript`. With a Q*cert that does not install that
+library, point the build at its source tree instead:
+`make -C src QCERT=/path/to/qcert`.
 
 ## Examples
 

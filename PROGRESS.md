@@ -68,7 +68,7 @@ The js_of_ocaml work waits until the chain builds on current Rocq.
 | | Q*cert | SQLFormalSemantics | SQLToNRACert |
 |---|---|---|---|
 | Modules compiling under Rocq 9.0 | 459 / 459 | 42 / 42 | 25 / 25 |
-| Files changed by the port patch | 61 (+68 / −115) | 28 (+972 / −833) | 12 (+401 / −242) |
+| Files changed by the port patch | 61 (+68 / −115) | 29 (+977 / −836) | 13 (+407 / −246) |
 | Statement differences (`check-statements.py`) | 0 | 0 | 0 |
 | `Admitted` / `admit` introduced | 0 / 0 | 0 / 0 | 0 / 0 |
 
@@ -114,9 +114,10 @@ this left off:
 7. SQLToNRACert `main` @ 7d64ca2 with `upstream/sqltonracert-rocq9.patch`,
    then `make -C src` and `make -C src install` (162 s from clean; remove
    any older `plugins_datacert` findlib install first, D23).
-8. dbcert: `make -C src QCERT=<the Q*cert source tree of step 4>`, then
-   `make -C src test QCERT=…`. `QCERT` is needed for the JavaScript
-   runtime (DECISIONS D25).
+8. dbcert: `make -C src`, then `make -C src test`. This needs Q*cert from
+   step 4 with mandel/qcert#2 (`upstream/qcert-js-runtime-lib.patch`), which
+   installs the JavaScript runtime library. Without it, use
+   `make -C src QCERT=<the Q*cert source tree>` (DECISIONS D30).
 
 Steps 6 to 8 need `PATH` to start with `/opt/rocq90/bin` and the same
 `OCAMLPATH` as step 5 with `/opt/rocq90/lib` in front.
@@ -141,20 +142,15 @@ that environment begins at step 3.
   (into `with-floats`) and
   [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1)
   (into `main`).
-* **Needs your sign-off:** the `query_imp` notation in
-  `src/theories/ToEJson.v` changed to follow Q*cert master's `query`
-  parameters (DECISIONS D25), along with four new extraction realizers in
-  the trusted base (D26).
-* **Your call:** `README.md` and `coq-dbcert.opam` still describe Coq
-  8.11.2, Q*cert v2.1.1 and the framagit pins. Updating them means
-  choosing where the Rocq 9 versions of Q*cert, SQLFS and SQLToNRACert
-  are pinned from (the `mandel/` forks, or upstream once the ports land),
-  and the opam file cannot be exercised here (D1).
-* Building dbcert now needs a Q*cert *source tree* (`QCERT=`) for the
-  JavaScript runtime, which master no longer installs. The clean fix is
-  upstream: Q*cert installing its runtime again (D25).
-* Pre-existing glue bug, not fixed: `queryExec.js` reads `false`, `0` and
-  `""` as NULL (D27).
+* **Answered 2026-12-14** (DECISIONS D29): the `query_imp` notation and
+  the four extraction realizers are approved; README and opam now pin the
+  `mandel` forks (D31); the JavaScript runtime is upstreamed as a Q*cert
+  library (D30); the `queryExec.js` NULL bug gets its own PR (D32).
+* Open PRs, in merge order: mandel/qcert#2 and #3, then
+  mandel/SQLFormalSemantics#1, mandel/sqltonracert#1, and dbcert#1.
+  The NULL fix is independent of all of them.
+* The opam files of all four repositories are written but not exercised
+  with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the
   extraction you need `make -C src/extraction clean` (pre-existing).
 * The environment cannot run opam (DECISIONS D1), so Phase 5's GitHub

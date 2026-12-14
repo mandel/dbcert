@@ -19,15 +19,17 @@ install: [
   [make "install"]
 ]
 depends: [
-  "coq" {= "8.11.2"}
+  "rocq-core" {>= "9.0.0" & < "9.1~"}
+  "rocq-stdlib" {>= "9.0.0"}
   "coq-qcert"
   "coq-sqlformalsemantics"
   "coq-sqltonracert"
 ]
 pin-depends: [
-  [ "coq-qcert.2.1.1" "git+https://github.com/querycert/qcert.git#v2.1.1" ]
-  [ "coq-sqlformalsemantics.dev" "git+https://framagit.org/formaldata/sqlformalsemantics.git#with-floats" ]
-  [ "coq-sqltonracert.dev" "git+https://framagit.org/formaldata/sqltonracert.git#main" ]
+  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#qcert-master-e112de6d" ]
+  [ "rocq-jsast.3.0.0" "git+https://github.com/querycert/jsast.git#v4.0.0" ]
+  [ "coq-sqlformalsemantics.dev" "git+https://github.com/mandel/SQLFormalSemantics.git#with-floats" ]
+  [ "coq-sqltonracert.dev" "git+https://github.com/mandel/sqltonracert.git#main" ]
 ]
 tags: [
   "category:Miscellaneous/Coq Extensions"

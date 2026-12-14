@@ -965,3 +965,71 @@ compares 2 files and reports 2 STATEMENT differences, neither a lemma:
 The one changed proof script (D25) still closes with `Qed`. The trusted
 base grows by the four realizers in D26. The axioms are unchanged:
 SQLToNRACert's three float axioms, instantiated as `FAAC` (D-A3).
+
+### D29. Review of the open questions (2026-12-14)
+
+The user went through the six open questions one by one:
+
+1. **`query_imp` notation in `ToEJson.v`** (D25): approved as pushed.
+2. **The four new extraction realizers** (D26): all four approved, and
+   they stay in the trusted base as listed there.
+3. **README and opam pins**: pin to the `mandel` forks now, switching back
+   to upstream once the ports land there (D31).
+4. **`queryExec.js` reading `false`, `0` and `""` as NULL** (D27): fix it
+   in a PR of its own off `main`, separate from the port (D32).
+5. **The Q*cert source tree at build time**: upstream a JavaScript runtime
+   library to Q*cert and link it by name (D30).
+6. **PR check-ins**: once a day across all open PRs, instead of every four
+   hours.
+
+### D30. Q*cert's JavaScript runtime as a findlib library
+
+Q*cert master already installs its WebAssembly runtime as an OCaml string,
+in the findlib library `coq-qcert.runtime.assemblyscript`. mandel/qcert#2
+adds the JavaScript runtime the same way, as `coq-qcert.runtime.javascript`
+(module `Javascript_runtime`, value `runtime : string`). It is one
+`runtimes/javascript/dune` file using v2.1.1's own recipe, and its output is
+byte-identical to v2.1.1's `Js_runtime` (checked with `cmp`). `qcert_lib`
+does not depend on it, so existing users see no change.
+
+dbcert's `src/Makefile` now links it by name, so a plain `make` works
+against an installed Q*cert. `QCERT=<source tree>` is kept as a fallback for
+a Q*cert without the library. Both modes produce byte-identical
+`dbcert -link` output, and `make test` passes in library mode (85 of 85,
+8 of 8). The opam pins of D31 point at `qcert-master-e112de6d`, so #2 has to
+be merged there before dbcert can be installed through opam.
+
+### D31. opam metadata for the Rocq 9 chain
+
+Pinning dbcert to the forks only works if the forks themselves can be
+installed, and none of the three ports had touched its opam file:
+
+* `coq-qcert.opam` still asked for `coq >= 8.15 & < 8.17` and `coq-jsast`
+  (mandel/qcert#3);
+* SQLFS's and SQLToNRACert's opam files still asked for `coq = 8.11.2` and
+  pinned Q*cert v2.1.1 (new commits on mandel/SQLFormalSemantics#1 and
+  mandel/sqltonracert#1).
+
+All four opam files now say `rocq-core` and `rocq-stdlib` `>= 9.0.0`, with
+`rocq-core < 9.1` because 9.0.0 is the only version built here. `coq-jsast`
+becomes `rocq-jsast`, the name JsAst v4.0.0 is published under; its opam file
+says version 3.0.0, so the pins name it `rocq-jsast.3.0.0` at tag `v4.0.0`.
+`coq-dbcert.opam` pins all four of Q*cert, JsAst, SQLFS and SQLToNRACert.
+
+One constraint carries over: Q*cert's `wasm 1.0.1` requires OCaml `< 4.13`
+in its own opam file. Rocq 9.0 accepts OCaml from 4.09, so an opam switch on
+OCaml 4.12 can solve the whole chain, and the README says to use one. This
+machine instead uses 4.14.1, with `wasm` built by hand (D19). **None of this
+has been exercised with opam**, which is not available here (D1). The
+constraints were checked against Rocq 9.0.0's own opam files
+(`rocq-runtime`: `ocaml >= 4.09.0`) and JsAst v4.0.0's (`rocq-jsast`).
+
+The README now describes the Rocq 9 toolchain and the forks, names
+`74641df` as the last Coq 8.11 version, and explains the `QCERT=` fallback.
+Its commented-out instructions for the 8.11 toolchain are removed, since
+they were stale.
+
+### D32. The NULL-truthiness bug gets its own PR
+
+As decided in D29, the `queryExec.js` fix from D27 goes in a separate,
+small PR off `main`, so the port PR stays about the port.

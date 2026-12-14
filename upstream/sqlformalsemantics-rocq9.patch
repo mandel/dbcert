@@ -1,3 +1,25 @@
+diff --git a/coq-sqlformalsemantics.opam b/coq-sqlformalsemantics.opam
+index af55963..fbd0c04 100644
+--- a/coq-sqlformalsemantics.opam
++++ b/coq-sqlformalsemantics.opam
+@@ -14,12 +14,14 @@ install: [
+   [make "install"]
+ ]
+ depends: [
+-  "coq" {= "8.11.2"}
+-  "coq-jsast" {>= "2.0.0" & < "3~"}
++  "rocq-core" {>= "9.0.0" & < "9.1~"}
++  "rocq-stdlib" {>= "9.0.0"}
++  "rocq-jsast" {>= "3.0.0"}
+   "coq-qcert"
+ ]
+ pin-depends: [
+-  [ "coq-qcert.2.1.1" "git+https://github.com/querycert/qcert.git#v2.1.1" ]
++  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#qcert-master-e112de6d" ]
++  [ "rocq-jsast.3.0.0" "git+https://github.com/querycert/jsast.git#v4.0.0" ]
+ ]
+ tags: [
+   "category:Miscellaneous/Coq Extensions"
 diff --git a/src/Makefile b/src/Makefile
 index 1ddfd0d..07b55a1 100644
 --- a/src/Makefile
