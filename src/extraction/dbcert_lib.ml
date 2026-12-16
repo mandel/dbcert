@@ -17,6 +17,7 @@ type error =
   | Syntax_error of int
   | Unsupported_statement of string
   | Unsupported_query of string
+  | Unsupported_construct of string
   | No_query
   | Multiple_queries of int
   | Not_weak_well_formed_sqlcoq
@@ -35,6 +36,7 @@ let string_of_error = function
       "At offset " ^ (string_of_int off) ^ ": syntax error."
   | Unsupported_statement s -> s
   | Unsupported_query msg -> msg
+  | Unsupported_construct msg -> msg
   | No_query -> "No query to compile"
   | Multiple_queries n ->
       "Expected a single query, found " ^ (string_of_int n)
@@ -91,6 +93,9 @@ let compile_query ~optim ~debug qselect =
       | None -> None
   in
   let javascript =
+    match Sql_check.check schema qSQLCoq with
+    | Error msg -> Error (Unsupported_construct msg)
+    | Ok () ->
     match Sql_query_to_js.sql_query_to_js schemaJS optim qSQLCoqJS with
     | Sql_query_to_js.Success q -> Ok q
     | Sql_query_to_js.SuccessUpToImp _ -> Error Compilation_imp_js_failed

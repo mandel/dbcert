@@ -29,6 +29,8 @@ Sql_ast.SQL_Create / SQL_Query
   │  (b) name resolution + typing     OCaml, unverified   [SQLToNRACert plugin: ToCoq]
   ▼
 ToCoq.sql_query  (typed "SQLCoq" AST, OCaml side)
+  │  (b') reject what the semantics   OCaml, unverified,  [dbcert: src/extraction/sql_check.ml]
+  │       leaves undefined            can only reject
   │  (c) marshal to extracted types   OCaml, unverified   [dbcert: src/extraction/sql_compiler.ml]
   ▼
 Sql_query_to_js.sql_query0  (extracted SQLCoq AST)
@@ -109,7 +111,25 @@ only by `plugins/sql_parser/Test.v`). The modules dbcert actually needs —
 and why splitting the pack into a plain OCaml library plus a thin Coq
 plugin is a small upstream change (DECISIONS.md, D3).
 
-### (c) Marshalling into the extracted types (dbcert, hand-written)
+### (b') Rejecting what the verified semantics leaves undefined (dbcert, hand-written)
+
+`src/extraction/sql_check.ml`, called by `Dbcert_lib.compile_query`
+between `ToCoq.select` and the marshalling. It types every term of the
+SQLCoq query (with the `null` literal fitting any type) and rejects, with
+a message naming the construct:
+
+* operators on argument types for which SQLToNRACert's translation is a
+  placeholder: UNKNOWN for a predicate (`predicate_to_nraenv_bin`'s last
+  cases, `jsql/formula/TnullFN.v`), NULL or 0 for arithmetic and
+  aggregates (`jsql/term/TnullFTN.v`, `TnullATN.v`);
+* `like`, which has no definition at all;
+* set operations and `in` whose two sides the front end names
+  differently: `ToCoq` renames with `string_of_attribute_name` (`t_a`)
+  where the marshalling joins table and column with `.` (`t.a`), so
+  `table t union table t` returned no row (DECISIONS D41).
+
+It returns `Ok ()` or an error and never rewrites the query.
+
 
 `src/extraction/sql_compiler.ml`:
 
@@ -123,8 +143,11 @@ plugin is a small upstream change (DECISIONS.md, D3).
   (`src/extraction/sql_compiler.ml:78`).
 * Comparison predicates are normalised to `<`, `<=`, `=`, `<>`: `>` and `>=`
   are rewritten to `<`/`<=` with the argument list reversed
-  (`src/extraction/sql_compiler.ml:55-70`). `Sql_Quant` only supports `=`, `<`, `<=`
-  (`src/extraction/sql_compiler.ml:144-148`).
+  (`src/extraction/sql_compiler.ml:55-70`). `Sql_Quant` passes its
+  predicate through unchanged (`src/extraction/sql_compiler.ml:144-148`);
+  the verified `predicate_to_nraenv_bin` defines `>` and `>=` on integers
+  directly, and `tests/test_data_model.js` checks `>` and `>=` under
+  `all`.
 * Several `Obj.magic` casts bridge OCaml types and extracted module types.
 
 ### (d) The verified core (extracted)
@@ -284,7 +307,7 @@ the verified code):
 | `qcert_lib`: `compiler/lib/*.ml`, `compiler/extraction/{util,logger,sexp,...}.ml`, `js_runtime.ml` | hand-written | no |
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
-| `src/extraction/sql_compiler.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
+| `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
 | `src/runtime/queryExec.mjs`, `src/dbcertRun.js` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
@@ -296,7 +319,7 @@ the verified code):
    `Qcert`, `SQLFS`, `SQLToNRACert`, `JsAst` and runs the extraction, producing
    `extraction/sql_query_to_js.ml{,i}`.
 3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str,coq-qcert,...`
-   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `js_runtime.ml`,
+   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `sql_check.ml`, `js_runtime.ml`,
    `dbcert_lib.ml`, `dbcert.ml` with `-open Qcert_lib` and
    `-open Sql_frontend`.
 4. Link: `qcert_lib`, `coq-qcert.runtime.javascript` and

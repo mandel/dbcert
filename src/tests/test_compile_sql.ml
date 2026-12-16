@@ -37,9 +37,17 @@ let fail fmt = Printf.ksprintf (fun s -> incr failures; print_string ("FAIL " ^ 
 let ok fmt = Printf.ksprintf (fun s -> incr checks; print_string ("ok   " ^ s ^ "\n")) fmt
 
 (* A query that is expected not to compile, and the error expected for it.
-   These four are the ones tests/unit.sql documents as unsupported. *)
+   The last four are the ones tests/unit.sql documents as unsupported.
+   The first four compiled until Sql_check, and returned no row whatever
+   the data: the front end names the columns of TABLE t and SELECT * on
+   the two sides of IN and of a set operation differently (DECISIONS
+   D41). *)
 let expected_errors =
-  [ "unit", 51, "not translatable"   (* GROUP BY on an expression *)
+  [ "unit", 44, "unsupported construct" (* (a,b,c) IN (TABLE t) *)
+  ; "unit", 45, "unsupported construct" (* SELECT * ... UNION TABLE t *)
+  ; "unit", 46, "unsupported construct" (* SELECT * ... INTERSECT TABLE t *)
+  ; "unit", 47, "unsupported construct" (* SELECT * ... EXCEPT TABLE t *)
+  ; "unit", 51, "not translatable"   (* GROUP BY on an expression *)
   ; "unit", 52, "not translatable"   (* GROUP BY on an expression *)
   ; "unit", 53, "not translatable"   (* GROUP BY on an expression *)
   ; "unit", 55, "ill formed (case 1)" (* IN with the same alias on both sides *)
@@ -50,6 +58,7 @@ let describe_error = function
   | Dbcert_lib.Not_well_formed_sqlalg _ -> "ill formed (case 1)"
   | Dbcert_lib.Not_more_well_formed_sqlalg _ -> "ill formed (case 2)"
   | Dbcert_lib.Not_weak_well_formed_sqlcoq -> "weak ill formed"
+  | Dbcert_lib.Unsupported_construct _ -> "unsupported construct"
   | e -> Dbcert_lib.string_of_error e
 
 let check_case (case, sql_file) =
