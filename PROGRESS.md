@@ -104,20 +104,26 @@ this left off:
    including the `OCAMLPATH` that dune needs (about five minutes).
 3. Rocq 9.0.0 and its separately packaged standard library, per
    DECISIONS D11 (one to two hours).
-4. JsAst v4.0.0, then `querycert/qcert` at `e112de6d` with
-   `upstream/qcert-rocq9-wip.patch` applied, then `make -j4 qcert-coq`
-   and `make qcert-ocaml-extract` (about an hour).
-5. `OCAMLPATH=/usr/local/lib/ocaml/4.14.1 dune build -p coq-qcert`.
-6. SQLFormalSemantics `with-floats` @ ed00030 with
-   `upstream/sqlformalsemantics-rocq9.patch`, then `make -C src` and
-   `make -C src install`.
-7. SQLToNRACert `main` @ 7d64ca2 with `upstream/sqltonracert-rocq9.patch`,
-   then `make -C src` and `make -C src install` (162 s from clean; remove
-   any older `plugins_datacert` findlib install first, D23).
-8. dbcert: `make -C src`, then `make -C src test`. This needs Q*cert from
-   step 4 with mandel/qcert#2 (`upstream/qcert-js-runtime-lib.patch`), which
-   installs the JavaScript runtime library. Without it, use
-   `make -C src QCERT=<the Q*cert source tree>` (DECISIONS D30).
+4. JsAst v4.0.0, then `mandel/qcert` branch `next` (upstream `e112de6d`
+   plus the Rocq 9 port, the JavaScript runtime library and the opam
+   update), then `make -j4 qcert-coq` and `make qcert-ocaml-extract`
+   (about an hour).
+5. `OCAMLPATH=/usr/local/lib/ocaml/4.14.1 dune build -p coq-qcert`, then
+   `make install-coqdev` and `dune install --prefix /opt/rocq90 coq-qcert`
+   (D21, D30).
+6. `mandel/SQLFormalSemantics` branch `next-with-floats`, then `make -C src`
+   and `make -C src install`. (Its `next` branch is the port of the
+   no-floats `master`, which dbcert does not use.)
+7. `mandel/sqltonracert` branch `next`, then `make -C src` and
+   `make -C src install` (162 s from clean; remove any older
+   `plugins_datacert` findlib install first, D23).
+8. dbcert, `mandel/dbcert` branch `next`: `make -C src`, then
+   `make -C src test`. With a Q*cert that lacks the JavaScript runtime
+   library, use `make -C src QCERT=<the Q*cert source tree>` (D30).
+
+The `upstream/*.patch` files record the same changes against the
+original upstream commits, for proposing them upstream; with the `next`
+branches above they are not needed to rebuild.
 
 Steps 6 to 8 need `PATH` to start with `/opt/rocq90/bin` and the same
 `OCAMLPATH` as step 5 with `/opt/rocq90/lib` in front.
@@ -136,19 +142,19 @@ that environment begins at step 3.
 * **Resolved by the port, revisit if you prefer otherwise:** float
   support survives. I ported the float branches directly rather than
   starting from the no-float `parser+8.15` (DECISIONS D22).
-* The SQLFS and SQLToNRACert ports are pushed as `rocq9-port` on the
-  `mandel/` mirrors and open as
-  [mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1)
-  (into `with-floats`) and
-  [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1)
-  (into `main`).
+* **Where the work lives (2026-12-16).** In all four `mandel/` repositories
+  the upstream branches are untouched copies of upstream, and the work is
+  on `next`, the default branch: `mandel/qcert` `next`,
+  `mandel/SQLFormalSemantics` `next-with-floats` (the port dbcert uses) and
+  `next` (the no-floats port of `master`), `mandel/sqltonracert` `next`,
+  and `mandel/dbcert` `next`. The PRs into the upstream copies
+  (SQLFormalSemantics#1, sqltonracert#1, dbcert#1 and #2) were closed
+  unmerged on purpose; their content is on `next`, the NULL fix as
+  `6622431`. mandel/qcert#2 and #3 were merged into what is now `next`.
 * **Answered 2026-12-14** (DECISIONS D29): the `query_imp` notation and
   the four extraction realizers are approved; README and opam now pin the
   `mandel` forks (D31); the JavaScript runtime is upstreamed as a Q*cert
   library (D30); the `queryExec.js` NULL bug gets its own PR (D32).
-* Open PRs, in merge order (mandel/qcert#2 and #3 merged 2026-12-14):
-  mandel/SQLFormalSemantics#1, mandel/sqltonracert#1, and dbcert#1.
-  The NULL fix is independent of all of them.
 * The opam files of all four repositories are written but not exercised
   with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the
