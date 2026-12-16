@@ -203,6 +203,33 @@ let compile_all ?(optim = false) ?(debug = false) sql =
   | Sql_parser.Error -> Error (Syntax_error (Lexing.lexeme_start buf))
   | Failure msg -> Error (Unsupported_query msg)
 
+exception Declared_twice of string
+
+let declarations sql =
+  let buf = Lexing.from_string sql in
+  let tables = ref [] and queries = ref 0 in
+  let rec loop () =
+    begin match Sql_parser.line Sql_lexer.token buf with
+    | Sql_ast.SQL_Create (t, _) when List.exists (fun d -> d.table_name = t) !tables ->
+        raise (Declared_twice t)
+    | Sql_ast.SQL_Create (t, (cols, _)) ->
+        tables :=
+          { table_name = t
+          ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
+          :: !tables
+    | Sql_ast.SQL_Query _ -> incr queries
+    | Sql_ast.SQL_Insert _ -> raise Unsupported
+    end;
+    loop ()
+  in
+  try loop () with
+  | Sql_lexer.Eof -> Ok (List.rev !tables, !queries)
+  | Declared_twice t -> Error (Unsupported_statement ("Table " ^ t ^ " is declared twice"))
+  | Unsupported -> Error (Unsupported_statement "Expecting CREATE or SELECT query")
+  | Sql_lexer.Error msg -> Error (Lexing_error msg)
+  | Sql_parser.Error -> Error (Syntax_error (Lexing.lexeme_start buf))
+  | Failure msg -> Error (Unsupported_query msg)
+
 let compile ?(optim = false) sql =
   match compile_all ~optim sql with
   | Error e -> Error e

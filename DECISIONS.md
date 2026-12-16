@@ -1450,3 +1450,98 @@ returns, and the names and types are the expected ones.
 **Not handled here.** Two result columns may have the same name
 (`select x.a, y.a from t x, t y`); `queryExec` keeps the last. The
 library is to refuse such queries.
+
+### D43. The `DBCert` library (Phase 4)
+
+`src/lib/index.mts`: the alasql-like API the brief asks for, `new
+DBCert()`, `db.tables.x = [...]`, `db.exec(sql, params)`,
+`db.compile(sql)`, synchronous and with no I/O. It is TypeScript, built
+by `tsc -p src/lib` (`make -C src lib`) into `index.mjs` and
+`index.d.mts`, with `lib: es2022` only, so it needs neither the DOM's nor
+Node.js's types. Choices:
+
+* **Schema.** The instance keeps the tables `create table` declared, and
+  puts them, as SQL text, in front of every query it compiles. `exec`
+  takes any number of `create table`s and at most one query. To tell
+  which, it calls a new `declare(sql)` in `dbcert.js`
+  (`Dbcert_lib.declarations`), which parses without compiling. Declaring
+  a table twice is an error, in one text or across calls. There is no
+  `drop` or `alter`: the parser has neither.
+* **Input.**
+  - Rows are plain objects: `int` takes a safe-integer number or a
+    bigint, `text` a string, `bool` a boolean; `null` or a missing
+    property is NULL.
+  - A wrong type, an undeclared property, or a table that is not an array
+    is a `TypeError` naming the table, row and column.
+  - NULLs are passed in the verified encoding, `{ $right: d }` with the
+    type's default (0n, "", true), which closes D39's gap between the
+    runtime's `{ $right: null }` and what the soundness theorem
+    assumes. Tests check that `a = 0` and `s = ''` do not match NULLs.
+* **Only the tables a query reads are checked.** The database passed to
+  the compiled code is a `Proxy`: the code reads table `t` as
+  `recDot(constants0, "t")`, an own-property lookup, and the proxy
+  checks and encodes `t` then, once per run. Rows are read when the query
+  runs, so a statement sees later changes to `db.tables`.
+* **Output.**
+  - Columns are named and typed as `compile` reports them (D42).
+  - Integers are numbers, and a `RangeError` beyond ±(2^53 − 1), or
+    bigints with `{ integers: 'bigint' }`.
+  - Two result columns with the same name are an `SQLError` at compile
+    time, since one would overwrite the other.
+* **Errors.** SQL that dbcert does not accept throws an `SQLError`
+  carrying the compiler's message, which names the construct (D41) or
+  gives the syntax error's offset.
+* **Parameters** (`?`). The compiler has no parameters, so each becomes a
+  literal before compiling.
+  - Placeholders are found outside string literals and `--` comments.
+  - Strings are written with the lexer's escapes (`\'`, `\\`, `\n`,
+    `\t`), so any string can be passed. DATA-MODEL §1 says only that
+    `''` is not an escape.
+  - A parameter's type is checked as a literal's would be (`a = ?` with
+    `'7'` is the D41 error).
+  - Integer parameters must be within ±2147483647. Integer literals are
+    read into a 32-bit OCaml int in `dbcert.js` (D35), and larger ones
+    used to fail with `int_of_string`.
+  - A query is compiled once per distinct text; an instance caches its
+    last 256 compiled queries.
+  - `compile(sql)` with parameters compiles the query once with NULLs in
+    their place, so that every error not caused by a value is reported
+    when `compile` is called.
+* **Precompiled mode.** `precompile(sql)` returns an ES module: the
+  `moduleSource` of D38 plus `columns` and `tables`. `load(module)` runs
+  it without compiling, after checking that this instance declares the
+  same tables. That is what a page with a CSP needs. Such a query takes
+  no parameters.
+* **Finding the compiler.** `options.compiler`; else the global `dbcert`
+  (a browser that loaded `dbcert.js`); else, under Node.js,
+  `../dbcert.js` through `process.getBuiltinModule('node:module')`. This
+  keeps a static import of a Node.js module out of the browser.
+
+**Correction to D38: the globals of `dbcert.js`.** Loading `dbcert.js`
+also defined `jsoo_create_file` and `caml_fs_tmp`, in Chromium and under
+Node.js. D38's check had looked only for `compileSQL` and `runtime`.
+js_of_ocaml's file-system initialisation sets both at start-up and is
+the only code that reads them. `dbcertJS.ml` now deletes them once it has
+loaded. Checked: in Chromium only `dbcert` remains, and under Node.js
+`test_lib.mjs` finds no new global after loading the compiler and the
+library.
+
+**Checked.** `src/tests/test_lib.mjs`, 31 checks, in `make test-js`.
+They cover:
+- declaring tables;
+- names and NULLs both ways;
+- the §4 differences through the library;
+- `SQLError` messages;
+- integers and bigints, and row checking;
+- the lazy proxy, and statements seeing later changes;
+- parameters, including every special character in strings;
+- `compile`, and precompile/load through a real `import` of the written
+  module, with a stand-in compiler that cannot compile.
+
+The library also agrees with every golden `.run` file (7 cases, 20
+queries), from its own encoding of the same databases. Rows are compared
+by their values, since the golden names are the old guessed ones. Run ad
+hoc in Chromium: the library, loaded as a module with `dbcert.js` from a
+script tag, runs a query with a parameter and throws the `SQLError` for
+`like`. That browser check is not in the repository: Playwright is not a
+dependency, and the browser tests are Phase 5's.

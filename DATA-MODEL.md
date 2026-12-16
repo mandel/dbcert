@@ -28,8 +28,13 @@ compile time rather than run it (§3, DECISIONS D41).
 
 ## 2. Databases and results
 
-`queryExec(query, db)` (`src/runtime/queryExec.mjs`) takes and returns
-plain JSON.
+This section describes the encoding of `queryExec(query, db)`
+(`src/runtime/queryExec.mjs`), which takes and returns plain JSON, and
+which the command line runner uses. The `DBCert` library (README, D43)
+takes plain JavaScript values instead: an `int` is a number or a bigint
+rather than `{ "$nat": n }`, rows are checked against the schema, and
+NULLs are passed in the verified encoding; its results are named and
+typed as below, with integers as numbers (or bigints).
 
 **A database** is an object with one property per table, named as in
 `create table`, each an array of rows; a row is an object with one
@@ -60,10 +65,11 @@ property per column:
 * NULL is `{ $right: d }` inside compiled code, where the verified
   encoding puts a default of the column's type in `d` (`""`, `0`,
   `true`). A NULL computed by the query comes back as `null` (D39). An
-  input NULL is passed as `{ $right: null }` instead of the typed default,
-  since the runtime does not know the types; every case tried gives the
-  same result either way, but the soundness theorem is stated for the
-  typed default (D39).
+  input NULL is passed by `queryExec` as `{ $right: null }` instead of
+  the typed default, since it does not know the types; every case tried
+  gives the same result either way, but the soundness theorem is stated
+  for the typed default (D39). The `DBCert` library knows the schema and
+  passes the typed default (D43).
 * There are no dates, floats, arrays or nested values. Q*cert's runtime
   supports them; this SQL front end does not produce them.
 * `varchar(n)` is `text`: the length is not checked. `not null`,
