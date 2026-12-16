@@ -24,7 +24,7 @@ const path = require('path');
 const runtimeFile = path.join(__dirname, '..', 'runtime', 'queryExec.mjs');
 
 async function main() {
-    const { inputDB } = await import(runtimeFile);
+    const { inputDB, outputTable } = await import(runtimeFile);
 
     const row = inputDB({ t: [ {
         zero: 0, zerof: 0.0, empty: '', no: false,
@@ -56,6 +56,27 @@ async function main() {
         }
     }
 
+    // Output: { $right: d } is NULL whatever d is.  The verified encoding
+    // puts a default of the column's type in d (DECISIONS D39).
+    const out = outputTable({ $length: 1, $coll: [ {
+        i: { $right: 0n }, s: { $right: '' }, b: { $right: true },
+        n: { $right: null }, v: { $left: 0n }, f: { $left: false },
+    } ] })[0];
+    for (const [column, expected] of [
+        ['i', null], ['s', null], ['b', null], ['n', null],
+        ['v', { $nat: 0 }], ['f', false],
+    ]) {
+        try {
+            assert.deepStrictEqual(out[column], expected);
+            console.log('ok   output ' + column);
+        } catch (e) {
+            failures++;
+            console.log('FAIL output ' + column + ': got ' + show(out[column])
+                        + ', expected ' + show(expected));
+        }
+    }
+    const outputChecks = 6;
+
     // The modules must not lean on Node.js, so that browsers can load it, and
     // must not leave anything in the global scope.  As an ES module it is
     // strict, so an implicit global would have thrown above already.
@@ -80,7 +101,7 @@ async function main() {
         catch (e) { failures++; console.log('FAIL ' + name); }
     }
 
-    const total = cases.length + extra.length;
+    const total = cases.length + outputChecks + extra.length;
     console.log(total + ' checks, ' + failures + ' failures');
     process.exit(failures === 0 ? 0 : 1);
 }

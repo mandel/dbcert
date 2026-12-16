@@ -107,6 +107,15 @@ async function main() {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 
+  check('a computed NULL comes back as null', () => {
+    const run = (sql) => queryExec(
+      loadQuery(dbcert.compileSQL('create table t (a int, s text);\n' + sql).ok, dbcert.runtime),
+      { t: [ { a: { $nat: 1 }, s: 'x' } ] });
+    // Before D39 these came back as true and 0.
+    assert.deepStrictEqual(run('select null as g from t;'), [ { g: null } ]);
+    assert.deepStrictEqual(run('select a + null as x from t;'), [ { x: null } ]);
+  });
+
   check('non-ASCII string literals survive the round trip', () => {
     const r = dbcert.compileSQL("create table t (a text);\nselect a from t where a = 'héllo ☃';");
     assert.ok(r.ok.includes('héllo ☃'));

@@ -1276,3 +1276,31 @@ named a `jsoo_exports` object that does not exist. `dbcertJS.ml` now keeps
 `dbcert`, holding both. Checked in Chromium: `typeof dbcert` is `object`,
 `compileSQL` and `runtime` are undefined globally. Node.js tests are
 unchanged.
+
+### D39. A NULL result is `null`, whatever its payload (Phase 3)
+
+Found while probing the SQL subset for DATA-MODEL.md: `SELECT NULL AS g`
+returned `g: true`, and `SELECT a + NULL` returned `x: 0`.
+
+The verified encoding of values (`value_to_data` in SQLToNRACert's
+`jsql/data/TnullTD.v`) represents a value `v` as `{ $left: v }` and a NULL
+as `{ $right: d }`, with `d` a default of the column's type: `""` for
+text, `0` for integers, `true` for booleans, `0.0` for floats. Compiled
+code that produces a NULL produces that encoding. `outputRow` returned
+`$right`'s payload, so a NULL computed by the query came out as `""`, `0`
+or `true`. It only came out as `null` when the NULL was copied from the
+input, where `inputRow` writes `{ $right: null }`.
+
+This is a glue bug: the encoding is the verified one and the decoding was
+wrong. `outputRow` now returns `null` for any `$right`. No golden result
+changes, since no golden query computes a NULL; new tests pin the cases
+above, and fail on the old runtime.
+
+**Not changed: the input side.** `inputRow` writes `{ $right: null }` for a
+NULL, which is not the verified encoding, whose payload depends on the
+column's type. The runtime does not know the types; the schema does, and
+Phase 4's API will have it. For the record, every probe run both ways (set
+operations, grouping, `COUNT`) gave the same results with
+`{ $right: null }` and with the verified `{ $right: 0n }`, but the
+soundness theorem is stated for the verified encoding, so the input side
+should be brought in line once the schema is at hand.
