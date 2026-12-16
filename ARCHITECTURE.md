@@ -251,8 +251,13 @@ replaces a stale file of the same name from the initial import.
   or `{ $right: null }` (NULL), with column keys prefixed `table.column`.
   `outputTable` unboxes `$left/$right` and renames each output column to the
   text after its last `_`. `queryExec(query, db) = outputTable(query(inputDB(db)))`.
-* `src/dbcertRun.js`: Node CLI, `require`s the compiled query, imports
-  `queryExec.mjs` and prints `JSON.stringify(queryExec(query, db))`.
+* `src/runtime/loader.mjs` (Phase 3, D38): `loadQuery(code, runtime)`
+  evaluates compiled text with `new Function`; `moduleSource(code,
+  runtime)` writes it as an ES module instead, the precompiled mode, the
+  same text as `dbcert -esm`.
+* `src/dbcertRun.js`: Node CLI, loads the compiled query (`require` for
+  `-link` output, `import` for `-esm` output), imports `queryExec.mjs` and
+  prints `JSON.stringify(queryExec(query, db))`.
 * Runtime data model (from `qcert-runtime-core.js` at v2.1.1): integers are
   boxed `{ $nat: n }` (JS number), floats are bare JS numbers, strings are JS
   strings, collections `{ $coll, $length }`, sums `{ $left }`/`{ $right }`,

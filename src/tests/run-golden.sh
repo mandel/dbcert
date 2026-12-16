@@ -19,6 +19,9 @@
 #   tests/run-golden.sh          check against the golden files
 #   tests/run-golden.sh -u       regenerate the golden files
 #
+# Each case with a database is also compiled with -esm and run again; the
+# results must be the same as with -link.
+#
 # What is recorded per query file <case>:
 #   golden/<case>.out    compiler stdout, with the output path normalised
 #   golden/<case>*.js    generated JavaScript, WITHOUT the linked runtime
@@ -81,6 +84,16 @@ while read -r sql db; do
             "$NODE" "$here/../dbcertRun.js" "$js" "$db" >> "$out/$case.run" 2>&1 || \
                 echo "RUN FAILED" >> "$out/$case.run"
         done
+        # The same queries as ES modules, dbcert -esm (the precompiled
+        # mode), must give the same results, under the same names.
+        "$DBCERT" -esm -output "$out/esm-$case.js" "$sql" \
+            > /dev/null 2>&1 || true
+        for m in "$out/esm-$case".mjs "$out/esm-$case"_*.mjs; do
+            [ -f "$m" ] || continue
+            printf '%s.js: ' "$(basename "$m" .mjs | sed -e 's|^esm-||')" >> "$out/$case.esm.run"
+            "$NODE" "$here/../dbcertRun.js" "$m" "$db" >> "$out/$case.esm.run" 2>&1 || \
+                echo "RUN FAILED" >> "$out/$case.esm.run"
+        done
     fi
 
     if [ "$update" = yes ]; then
@@ -96,6 +109,10 @@ while read -r sql db; do
                 echo "FAIL $f"; cat "$out/$f.diff"; case_status=1
             fi
         done
+        if [ "$db" != "-" ] && \
+           ! diff -u "$out/$case.run" "$out/$case.esm.run" > "$out/$case.esm.diff" 2>&1; then
+            echo "FAIL $case.run with -esm"; cat "$out/$case.esm.diff"; case_status=1
+        fi
         for js in "$out/$case".js "$out/$case"_*.js; do
             [ -f "$js" ] || continue
             b=$(basename "$js")

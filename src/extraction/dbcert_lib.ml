@@ -64,6 +64,7 @@ type query_result =
 
 let runtime = Js_runtime.runtime
 let module_exports = "module.exports = { query };\n"
+let esm_exports = "export { query };\n"
 
 (* [ToCoq.tables] and [ToCoq.indices] are global to the front end, so a
    compilation has to start from a clean schema to be repeatable.  This is
