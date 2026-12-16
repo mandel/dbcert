@@ -1406,6 +1406,16 @@ in SQLToNRACert would make them work; that is an upstream candidate
 0, not NULL (`TnullATN.v` drops the NULLs and adds what is left): a new
 row in DATA-MODEL §4.
 
+**Follow-up, decided with the user: move the check into Rocq later.**
+Since the check only rejects, it cannot make a compiled query compute
+something other than the proved semantics. But the guarantee one wants
+(it rejects exactly the queries whose meaning is a placeholder) is only
+tested here, not proved. A Rocq `check` in dbcert's theories, with
+soundness and completeness theorems against the fallback branches of the
+Tnull translations, is to replace the type part of `sql_check.ml`. The
+naming part is to be replaced by a fix to the front end. PROGRESS, open
+items, has the plan.
+
 ### D42. The compiler reports the result's columns and the schema (Phase 4)
 
 **Problem.** The rows a compiled query returns hold each column under a

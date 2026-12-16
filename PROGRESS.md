@@ -261,6 +261,22 @@ that environment begins at step 3.
   algebra, with ones naming the construct. (Done: rejecting the silent
   constructs, D41; result column names, D42; typed NULLs and checked
   rows, in the library, D43.)
+* **To do later, user's decision: move `sql_check` into Rocq** (D41).
+  It stays in OCaml for now. The plan:
+  - a `check` on the SQLCoq query in a new file of `src/theories`,
+    extracted and called before `sql_query_to_js`, leaving every existing
+    definition and lemma unchanged;
+  - soundness: an accepted query has no atom translated through a
+    fallback branch of `predicate_to_nraenv_bin` (`TnullFN.v`) or of the
+    term translations (`TnullFTN.v`, `TnullATN.v`);
+  - completeness: a rejected query has such an atom, stated against an
+    explicit spec that allows NULL literals (`a = null` already uses the
+    fallback and agrees with SQL);
+  - equal sorts on both sides of set operations.
+
+  `TnullFN.v`'s unfinished `well_typed_predicate` is the natural
+  upstream home for the predicate part. The `t_a`/`t.a` naming check is
+  to be replaced by a fix to `toCoq.ml` (next item) rather than proved.
 * **Upstream candidate (SQLToNRACert front end)**: `ToCoq` names the
   columns of the right-hand side of a set operation, and the values left
   of `in`, with `string_of_attribute_name` (`t_a`), where the qualified
