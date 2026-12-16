@@ -58,11 +58,40 @@ type debug =
   ; nraenv_optimized : string
   }
 
+type column_type = Int | Text | Bool | Float
+
+type column = { key : string; name : string; column_type : column_type }
+
 type query_result =
   { sqlcoq : string
   ; debug : debug option
+  ; columns : column list
   ; javascript : (string, error) result
   }
+
+type table = { table_name : string; table_columns : (string * column_type) list }
+
+type compiled =
+  { code : string
+  ; result_columns : column list
+  ; tables : table list
+  }
+
+let column_type_of_coltype = function
+  | Basics.TInt -> Int
+  | Basics.TString -> Text
+  | Basics.TBool -> Bool
+  | Basics.TDouble -> Float
+
+(* A result column, from the query's sort.  The key is the attribute name
+   the verified compiler is given for it, as
+   [Sql_compiler.typed_attribute_name_to_extracted] builds it; the
+   compiled code uses it, unchanged, as the property name in the rows it
+   returns. *)
+let column_of_sort ((r, a), t) =
+  { key = (match r with Some r -> r ^ "." ^ a | None -> a)
+  ; name = a
+  ; column_type = column_type_of_coltype t }
 
 let runtime = Js_runtime.runtime
 let module_exports = "module.exports = { query };\n"
@@ -75,11 +104,40 @@ let reset_schema () =
   Hashtbl.reset ToCoq.tables;
   Hashtbl.reset ToCoq.indices
 
+(* The names the user gave the result's columns, where the select list
+   says: the AS name, the column's own name for a column, and the SQL text
+   of an expression without AS ([a + b], [count( * )]).  The typing pass
+   renames them all ([_c0_a], [_c1]), which is what the rows the compiled
+   code returns carry, so the result's names come from the query as
+   written.  [None] where the sort's own name is the right one ([TABLE t],
+   [SELECT *]). *)
+let rec written_names : Sql_ast.sql_query -> string option list option = function
+  | Sql_ast.Sql_select (_, Sql_ast.Select_list l, _, _, _) ->
+      Some
+        (List.map
+           (function
+             | (_, Some alias) -> Some alias
+             | (Sql_ast.A_Fun (Sql_ast.F_Dot (_, a)), None) -> Some a
+             | (t, None) -> Some (Sql_ast.string_of_aggregate_term t))
+           l)
+  | Sql_ast.Sql_select (_, Sql_ast.Select_star, _, _, _) -> None
+  | Sql_ast.Sql_table _ -> None
+  | Sql_ast.Sql_set (_, q1, _) -> written_names q1
+
 let compile_query ~optim ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
   let sqlcoq = ToCoq.string_of_sql_query schema qSQLCoq in
+  let columns =
+    let columns = List.map column_of_sort (ToCoq.sql_sort schema qSQLCoq) in
+    match written_names qselect with
+    | Some names when List.length names = List.length columns ->
+        List.map2
+          (fun c n -> match n with Some name -> { c with name } | None -> c)
+          columns names
+    | _ -> columns
+  in
   let qSQLCoqJS = sql_query_to_extracted qSQLCoq in
   let schemaJS = schema_to_extracted schema in
   let debug =
@@ -110,19 +168,28 @@ let compile_query ~optim ~debug qselect =
     | Sql_query_to_js.Compilation_nra_js_failed ->
         Error Compilation_nra_js_failed
   in
-  { sqlcoq; debug; javascript }
+  { sqlcoq; debug; columns; javascript }
 
 (* Raised for a statement the compiler has no path for, such as INSERT. *)
 exception Unsupported
 
+(* The tables declared by the last call to [compile_all], in order. *)
+let declared : table list ref = ref []
+
 let compile_all ?(optim = false) ?(debug = false) sql =
   reset_schema ();
+  declared := [];
   let buf = Lexing.from_string sql in
   let acc = ref [] in
   let rec loop () =
     let line = Sql_parser.line Sql_lexer.token buf in
     begin match line with
-    | Sql_ast.SQL_Create (t, (cols, _)) -> Hashtbl.add ToCoq.tables t cols
+    | Sql_ast.SQL_Create (t, (cols, _)) ->
+        Hashtbl.add ToCoq.tables t cols;
+        declared :=
+          { table_name = t
+          ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
+          :: !declared
     | Sql_ast.SQL_Query qselect ->
         acc := (compile_query ~optim ~debug qselect) :: !acc
     | Sql_ast.SQL_Insert _ -> raise Unsupported
@@ -136,9 +203,18 @@ let compile_all ?(optim = false) ?(debug = false) sql =
   | Sql_parser.Error -> Error (Syntax_error (Lexing.lexeme_start buf))
   | Failure msg -> Error (Unsupported_query msg)
 
-let compile_sql ?(optim = false) sql =
+let compile ?(optim = false) sql =
   match compile_all ~optim sql with
   | Error e -> Error e
   | Ok [] -> Error No_query
-  | Ok [ q ] -> q.javascript
+  | Ok [ q ] ->
+      (match q.javascript with
+       | Error e -> Error e
+       | Ok code ->
+           Ok { code; result_columns = q.columns; tables = List.rev !declared })
   | Ok l -> Error (Multiple_queries (List.length l))
+
+let compile_sql ?(optim = false) sql =
+  match compile ~optim sql with
+  | Error e -> Error e
+  | Ok c -> Ok c.code

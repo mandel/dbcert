@@ -38,9 +38,11 @@ const cases = [
   ['2', 'select a from t;', [{ a: n(7) }, { a: n(3) }, { a: null }]],
   ['2', 'select x.a from t x;', [{ a: n(7) }, { a: n(3) }, { a: null }]],
   ['2', 'select a as x from t;', [{ x: n(7) }, { x: n(3) }, { x: null }]],
-  ['2', 'select a as my_name from t;', [{ name: n(7) }, { name: n(3) }, { name: null }]],
-  ['2', 'table t;', db.t.map(r => ({ 't.a': r.a, 't.b': r.b, 't.s': r.s, 't.f': r.f }))],
-  ['2', 'select * from t;', db.t.map(r => ({ 'c0.a': r.a, 'c0.b': r.b, 'c0.s': r.s, 'c0.f': r.f }))],
+  ['2', 'select a as my_name from t;', [{ my_name: n(7) }, { my_name: n(3) }, { my_name: null }]],
+  ['2', 'table t;', db.t],
+  ['2', 'select * from t;', db.t],
+  ['2', 'select a + b, count(*) from t group by a, b;',
+        [{ 'a + b': n(9), 'count(*)': n(1) }, { 'a + b': null, 'count(*)': n(1) }, { 'a + b': null, 'count(*)': n(1) }]],
   ['2', 'select null as g, a + null as x from t where a = 7;', [{ g: null, x: null }]],
 
   // §3 The accepted subset
@@ -117,14 +119,14 @@ async function main() {
   const { queryExec } = await import(path.join(src, 'runtime', 'queryExec.mjs'));
   let failures = 0;
   for (const [section, sql, expected] of cases) {
-    const r = dbcert.compileSQL(schema + sql);
+    const r = dbcert.compile(schema + sql);
     try {
       if (expected.error !== undefined) {
         assert.ok(r.error !== undefined, 'compiled, expected an error');
         assert.ok(r.error.includes(expected.error), r.error.slice(0, 120));
       } else {
         assert.ok(r.ok !== undefined, r.error);
-        const rows = queryExec(loadQuery(r.ok, dbcert.runtime), db);
+        const rows = queryExec(loadQuery(r.ok.code, dbcert.runtime), db, r.ok.columns);
         assert.deepStrictEqual(rows, expected);
       }
       console.log('ok   §' + section + ' ' + sql);

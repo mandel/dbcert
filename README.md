@@ -64,16 +64,21 @@ With js_of_ocaml (5.6 or later) installed, `make -C src js` also builds
 `src/dbcert.js`, the same compiler as a JavaScript module, with no native
 code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
 text holding one query and the CREATE TABLE statements it is typed
-against, and returns `{ ok: <JavaScript> }` or `{ error: <message> }`, and
-`runtime`, the Q*cert runtime the compiled code calls into:
+against, and returns `{ ok: <JavaScript> }` or `{ error: <message> }`;
+`compile(sql)`, the same with what is needed to run the code, `{ ok: {
+code, columns, tables } }`: the result's columns, as `{ name, key, type
+}`, and the schema; and `runtime`, the Q*cert runtime the compiled code
+calls into:
 
 ```
-const { compileSQL } = require('./src/dbcert.js');
-compileSQL('create table t (a int); select a from t;');
+const { compile } = require('./src/dbcert.js');
+compile('create table t (a int, my_b text); select a as x, my_b from t;').ok.columns;
+// [ { name: 'x', key: 'x', type: 'int' },
+//   { name: 'my_b', key: '_c0_my_b', type: 'text' } ]
 ```
 
 In a browser, a plain `<script src="dbcert.js">` defines a single global,
-`dbcert`, with the same two properties.
+`dbcert`, with the same three properties.
 
 `make -C src test-js` checks it against the same golden files as the
 native build, byte for byte. Under js_of_ocaml OCaml integers have 32
@@ -105,9 +110,11 @@ A compiled query is the text of one function, `query`, which calls the
 functions of Q*cert's runtime by name. `src/runtime/` holds two ES modules,
 with no globals and no Node.js API, that run it in Node.js or a browser:
 
-* `queryExec.mjs`: `queryExec(query, db)` runs `query` on a database of
-  plain JSON rows (`{ table: [ { column: value, ... } ] }`) and returns
-  the result rows.
+* `queryExec.mjs`: `queryExec(query, db, columns)` runs `query` on a
+  database of plain JSON rows (`{ table: [ { column: value, ... } ] }`)
+  and returns the result rows, with the columns named as `compile`
+  reports them. Without `columns` it guesses the names, and cuts those
+  containing `_` (DECISIONS D37).
 * `loader.mjs`: two ways to turn compiled text into the `query` function.
 
 `loadQuery(code, runtime)` evaluates the code with `new Function`, in a
@@ -118,10 +125,10 @@ import dbcert from './src/dbcert.js';    // CommonJS, built by make -C src js
 import { loadQuery } from './src/runtime/loader.mjs';
 import { queryExec } from './src/runtime/queryExec.mjs';
 
-const { ok } = dbcert.compileSQL('create table t (a int); select a from t;');
-const query = loadQuery(ok, dbcert.runtime);
-queryExec(query, { t: [ { a: { $nat: 1 } }, { a: null } ] });
-// [ { a: { '$nat': 1 } }, { a: null } ]
+const { ok } = dbcert.compile('create table t (my_a int); select my_a from t;');
+const query = loadQuery(ok.code, dbcert.runtime);
+queryExec(query, { t: [ { my_a: { $nat: 1 } }, { my_a: null } ] }, ok.columns);
+// [ { my_a: { '$nat': 1 } }, { my_a: null } ]
 ```
 
 ### Precompiled mode, for a Content-Security-Policy
