@@ -48,7 +48,7 @@ JavaScript source text  (function `query(constants)`)
   ▼
 <query>.js  (=  qcert-runtime*.js  ++  generated query  ++  exports)
   │  (f) node src/dbcertRun.js <query>.js <db>.json        JS, unverified
-  │      inputDB / queryExec / outputTable                 [dbcert: src/runtime/queryExec.js]
+  │      inputDB / queryExec / outputTable                 [dbcert: src/runtime/queryExec.mjs]
   ▼
 JSON rows
 ```
@@ -245,13 +245,14 @@ replaces a stale file of the same name from the initial import.
 
 ### (f) Runtime and runner (dbcert, hand-written JavaScript)
 
-* `src/runtime/queryExec.js`: `inputDB(db)` boxes every table as
+* `src/runtime/queryExec.mjs`, an ES module with no globals and no Node.js
+  API (Phase 3, D37): `inputDB(db)` boxes every table as
   `{ $coll: rows, $length: n }` and every cell as `{ $left: v }` (non-null)
   or `{ $right: null }` (NULL), with column keys prefixed `table.column`.
   `outputTable` unboxes `$left/$right` and renames each output column to the
   text after its last `_`. `queryExec(query, db) = outputTable(query(inputDB(db)))`.
-* `src/dbcertRun.js`: Node CLI, `require`s the compiled query and prints
-  `JSON.stringify(queryExec(query, db))`.
+* `src/dbcertRun.js`: Node CLI, `require`s the compiled query, imports
+  `queryExec.mjs` and prints `JSON.stringify(queryExec(query, db))`.
 * Runtime data model (from `qcert-runtime-core.js` at v2.1.1): integers are
   boxed `{ $nat: n }` (JS number), floats are bare JS numbers, strings are JS
   strings, collections `{ $coll, $length }`, sums `{ $left }`/`{ $right }`,
@@ -262,10 +263,12 @@ replaces a stale file of the same name from the initial import.
 Two glue behaviours worth flagging now (to be handled in Phase 3/4, not in
 the verified code):
 
-1. `inputRow` uses `row[column] ? {$left} : {$right}`, so `0`, `""` and
-   `false` are marshalled as NULL (`src/runtime/queryExec.js:20`).
-2. `outputRow` renames `count_b` to `b` (`column.split('_').pop()`,
-   `src/runtime/queryExec.js:41`), so user column names containing `_` are mangled.
+1. `inputRow` used `row[column] ? {$left} : {$right}`, so `0`, `""` and
+   `false` were marshalled as NULL. Fixed: only `null` and `undefined` are
+   NULL now (D27, D32).
+2. `outputRow` renames `count_b` to `b` (`column.split('_').pop()` in
+   `src/runtime/queryExec.mjs`), so user column names containing `_` are
+   mangled. Still open: the runtime cannot tell where to cut (D37).
 
 ## 2. Extracted vs hand-written OCaml
 
@@ -277,7 +280,7 @@ the verified code):
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
 | `src/extraction/sql_compiler.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
-| `src/runtime/queryExec.js`, `src/dbcertRun.js` | hand-written (dbcert) | no |
+| `src/runtime/queryExec.mjs`, `src/dbcertRun.js` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
 ## 3. Build graph (`src/Makefile`)

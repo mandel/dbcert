@@ -14,12 +14,20 @@
 
 /** Copyright 2019 : Jerome Simeon */
 
+/* Marshalling between dbcert's databases and results, as plain JSON, and
+ * the values the compiled queries read and produce.
+ *
+ * An ES module with no global state and no Node.js API, so that it runs
+ * unchanged in Node.js and in browsers.  ES modules are strict, which
+ * also rules out implicit globals.  The command line runner is
+ * src/dbcertRun.js. */
+
 /* Integers.  Q*cert v2.1.1 boxed them as { $nat: n }; Q*cert master
  * represents them as JavaScript BigInt.  dbcert keeps { $nat: n } as its
  * external encoding, the one its databases and results use, and converts
  * at this boundary.  An integer result that a JSON number cannot hold
  * exactly is an error, not a silently rounded value. */
-function natIn(v) {
+export function natIn(v) {
     if (v === null || typeof v !== 'object') return v;
     if (Array.isArray(v)) return v.map(natIn);
     const keys = Object.keys(v);
@@ -28,7 +36,7 @@ function natIn(v) {
     for (const k of keys) output[k] = natIn(v[k]);
     return output;
 }
-function natOut(v) {
+export function natOut(v) {
     if (typeof v === 'bigint') {
         if (v > BigInt(Number.MAX_SAFE_INTEGER) || v < BigInt(Number.MIN_SAFE_INTEGER)) {
             throw new RangeError('dbcert: integer result ' + v + ' does not fit in a JSON number');
@@ -44,7 +52,7 @@ function natOut(v) {
 
 function inputRow(tableName,row) {
     const output = {};
-    for (column in row) {
+    for (const column in row) {
         // SQL NULL is null (or undefined, which JSON cannot carry); 0, ""
         // and false are values, so this must not be a truthiness test.
         const value = row[column];
@@ -53,21 +61,26 @@ function inputRow(tableName,row) {
     }
     return output;
 }
-function inputTable(tableName, table) {
+export function inputTable(tableName, table) {
     const outputTable = table.map(r => { return inputRow(tableName,r); });
     return { '$coll' : outputTable, '$length' : outputTable.length };
 }
-function inputDB(db) {
+export function inputDB(db) {
     const output = {};
-    for (tableName in db) {
+    for (const tableName in db) {
         output[tableName] = inputTable(tableName, db[tableName]);
     }
     return output;
 }
 function outputRow(row) {
     const output = {};
-    for (column in row) {
-        // XXX Funky column name thing
+    for (const column in row) {
+        // XXX Funky column name thing.  A result column is named
+        // <table alias>_<column>, or just <alias> when the query names it.
+        // Keeping what follows the last '_' strips the table alias, but
+        // also cuts names that contain '_' themselves: `a AS a_b` comes
+        // back as `b`.  Both parts may contain '_', so the runtime cannot
+        // tell where to cut; DECISIONS D37.
         let newColumn;
         try {
             newColumn = column.split('_').pop();
@@ -80,7 +93,7 @@ function outputRow(row) {
     }
     return output;
 }
-function outputTable(table) {
+export function outputTable(table) {
     const outputTable = [];
     for (let i = 0; i < table.$length; i++) {
         outputTable.push(outputRow(table.$coll[i]))
@@ -88,22 +101,6 @@ function outputTable(table) {
     return outputTable;
 }
 
-function queryExec(query, db) {
+export function queryExec(query, db) {
     return outputTable(query(inputDB(db)));
 }
-
-module.exports = { queryExec, inputDB, inputTable, outputTable };
-
-/*
-var db = { employees : [
-    { name: "John",
-      age: { $nat: 32 } },
-    { name: "Jim",
-      age: { $nat: 32 } },
-    { name: null,
-      age: { $nat: 32 } }
-]};
-*/
-//console.log(JSON.stringify(db));
-//console.log(JSON.stringify(inputDB(db)));
-
