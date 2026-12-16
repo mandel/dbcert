@@ -87,9 +87,15 @@ function outputRow(row) {
         } catch(err) {
             newColumn = column;
         }
-        output[newColumn] = natOut(
-            Object.prototype.hasOwnProperty.call(row[column],'$left')
-            ? row[column]['$left'] : row[column]['$right']);
+        // { $left: v } is the value v; { $right: d } is NULL, whatever d
+        // is.  The verified encoding gives a NULL a default of its type as
+        // d ("" for text, 0 for integers, true for booleans: value_to_data
+        // in SQLToNRACert's TnullTD.v), so returning d turned a computed
+        // NULL into "", 0 or true.  DECISIONS D39.
+        const cell = row[column];
+        output[newColumn] =
+            Object.prototype.hasOwnProperty.call(cell, '$left')
+            ? natOut(cell['$left']) : null;
     }
     return output;
 }
