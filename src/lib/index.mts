@@ -21,6 +21,7 @@
  * db.exec('create table t (a int, s text);');
  * db.tables.t = [{ a: 1, s: 'x' }, { a: 2, s: null }];
  * db.exec('select s from t where a = ?;', [1]);   // [{ s: 'x' }]
+ * db.exec('select b from ? where b > 1;', [[{ b: 1 }, { b: 2 }]]);  // [{ b: 2 }]
  * ```
  *
  * Everything here is unverified glue around the compiler (DECISIONS
@@ -35,6 +36,7 @@
  */
 
 import { loadQuery, moduleSource, type Query } from '../runtime/loader.mjs';
+import { isName, placeholders } from './sql.mjs';
 
 /** A value in a row: `number` or `bigint` for `int`, `string` for
  *  `text`, `boolean` for `bool`, and `null` (or a missing property) for
@@ -75,8 +77,12 @@ export interface Options {
   integers?: 'number' | 'bigint';
 }
 
+/** A parameter: a value, or, for a `?` in the place of a table (`from
+ *  ?`), its rows. */
+export type Parameter = Value | Row[];
+
 /** A query run with its parameters, if it has any. */
-export type Statement = (params?: Value[]) => Row[];
+export type Statement = (params?: Parameter[]) => Row[];
 
 /** A query dbcert does not accept, with the compiler's explanation: a
  *  syntax error, or a construct it does not support, named. */
@@ -192,6 +198,10 @@ function schemaText(schema: Schema): string {
  * \\, \', \n and \t (SQLToNRACert's sql_lexer.mll). */
 function literal(v: unknown, i: number): string {
   if (v === null || v === undefined) return 'null';
+  if (Array.isArray(v)) {
+    throw new TypeError('dbcert: parameter ' + (i + 1) + ' is an array, but its ? is not in ' +
+                        'the place of a table, as in from ?');
+  }
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'number' || typeof v === 'bigint') {
     if (typeof v === 'number' && !Number.isSafeInteger(v)) {
@@ -215,48 +225,104 @@ function literal(v: unknown, i: number): string {
                       '; it must be a number, a bigint, a string, a boolean or null');
 }
 
-/* The positions of the `?` placeholders in `sql`, outside string literals
- * and `--` comments. */
-function placeholders(sql: string): number[] {
-  const at: number[] = [];
-  for (let i = 0; i < sql.length; i++) {
-    const c = sql[i];
-    if (c === "'") {
-      for (i++; i < sql.length && sql[i] !== "'"; i++) if (sql[i] === '\\') i++;
-    } else if (c === '-' && sql[i + 1] === '-') {
-      while (i < sql.length && sql[i] !== '\n' && sql[i] !== '\r') i++;
-    } else if (c === '?') {
-      at.push(i);
-    }
-  }
-  return at;
-}
-
 /* The text #declare parses for SQL with placeholders: each `?` becomes
- * `0`, a literal of the same length, so that the line and column of a
- * syntax error are those of the caller's text. */
+ * `0`, or `p` in the place of a table, of the same length, so that the
+ * line and column of a syntax error are those of the caller's text. */
 function parseable(sql: string): string {
   let out = sql;
-  for (const i of placeholders(sql)) out = out.slice(0, i) + '0' + out.slice(i + 1);
+  for (const p of placeholders(sql)) {
+    out = out.slice(0, p.at) + (p.table ? 'p' : '0') + out.slice(p.at + 1);
+  }
   return out;
 }
 
-function substitute(sql: string, at: number[], params: Value[] | undefined): string {
-  const given = params === undefined ? 0 : params.length;
+/* The type of a value of a table parameter. */
+function typeOf(v: unknown, where: () => string): ColumnType {
+  if (typeof v === 'bigint' || (typeof v === 'number' && Number.isInteger(v))) return 'int';
+  if (typeof v === 'string') return 'text';
+  if (typeof v === 'boolean') return 'bool';
+  throw new TypeError('dbcert: ' + where() + ' is ' + describe(v) +
+                      '; a value must be an integer, a string, a boolean or null');
+}
+
+/* The columns of a table given as a parameter, from its rows: every
+ * property some row has, typed by its non-null values. */
+function inferColumns(rows: unknown[], i: number): ColumnDeclaration[] {
+  const param = 'parameter ' + (i + 1);
+  if (rows.length === 0) {
+    throw new TypeError('dbcert: ' + param + ' is an empty array, so its columns cannot be ' +
+                        'told; declare the table with create table and put the rows in db.tables');
+  }
+  const types = new Map<string, ColumnType | null>();
+  rows.forEach((row: unknown, r: number) => {
+    if (row === null || typeof row !== 'object' || Array.isArray(row)) {
+      throw new TypeError('dbcert: row ' + r + ' of ' + param + ' must be an object, not ' + describe(row));
+    }
+    for (const [k, v] of Object.entries(row)) {
+      if (!types.has(k)) {
+        if (!isName(k)) {
+          throw new TypeError('dbcert: ' + param + ' has a column ' + JSON.stringify(k) +
+                              ', which SQL cannot name');
+        }
+        types.set(k, null);
+      }
+      if (v === null || v === undefined) continue;
+      const t = typeOf(v, () => 'column ' + k + ' of row ' + r + ' of ' + param);
+      const before = types.get(k);
+      if (before === null) types.set(k, t);
+      else if (before !== t) {
+        throw new TypeError('dbcert: column ' + k + ' of ' + param + ' holds both ' + before +
+                            ' and ' + t + ' values');
+      }
+    }
+  });
+  return [...types].map(([name, type]) => {
+    if (type === null) {
+      throw new TypeError('dbcert: column ' + name + ' of ' + param + ' holds only nulls, so ' +
+                          'its type cannot be told; declare the table with create table and ' +
+                          'put the rows in db.tables');
+    }
+    return { name, type };
+  });
+}
+
+/* SQL text with its parameters in place: values as literals, and tables
+ * under a name of their own, with their columns and rows. */
+interface Bound { text: string; tables: Schema; rows: { [table: string]: Row[] } }
+
+function bind(sql: string, params: Parameter[] | undefined, schema: Schema): Bound {
+  const at = placeholders(sql);
   if (!Array.isArray(params ?? [])) {
     throw new TypeError('dbcert: the parameters must be an array');
   }
+  const given = params === undefined ? 0 : params.length;
   if (given !== at.length) {
     throw new TypeError('dbcert: the query has ' + at.length + ' parameter' +
                         (at.length === 1 ? '' : 's') + ', ' + given + ' given');
   }
-  let out = '';
+  const bound: Bound = { text: '', tables: {}, rows: {} };
   let from = 0;
-  at.forEach((pos, i) => {
-    out += sql.slice(from, pos) + literal(params![i], i);
-    from = pos + 1;
+  at.forEach((p, i) => {
+    const v = params![i];
+    let replacement: string;
+    if (p.table) {
+      if (!Array.isArray(v)) {
+        throw new TypeError('dbcert: parameter ' + (i + 1) + ' is in the place of a table, ' +
+                            'so it must be an array of rows, not ' + describe(v));
+      }
+      let name = 'dbcert_param_' + (i + 1);
+      while (hasOwn(schema, name)) name += '_';
+      bound.tables[name] = inferColumns(v, i);
+      bound.rows[name] = v;
+      replacement = name;
+    } else {
+      replacement = literal(v, i);
+    }
+    bound.text += sql.slice(from, p.at) + replacement;
+    from = p.at + 1;
   });
-  return out + sql.slice(from);
+  bound.text += sql.slice(from);
+  return bound;
 }
 
 export class DBCert {
@@ -283,15 +349,16 @@ export class DBCert {
 
   /**
    * Runs SQL text: any number of `create table` statements and at most
-   * one query, with `?` placeholders for `params`.  Declared tables are
-   * added to the schema, and get an empty `tables` entry if they have
-   * none.  Returns the query's rows, or, without a query, the number of
-   * tables declared.
+   * one query, with `?` placeholders for `params`: a value, or, in the
+   * place of a table (`from ?`), an array of rows, whose columns are
+   * told from the rows.  Declared tables are added to the schema, and get
+   * an empty `tables` entry if they have none.  Returns the query's rows,
+   * or, without a query, the number of tables declared.
    */
-  exec(sql: string, params?: Value[]): Row[] | number {
+  exec(sql: string, params?: Parameter[]): Row[] | number {
     if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
-    const declared = this.#declare(parseable(sql));
-    const text = this.#bind(sql, params);
+    const declared = this.#declareWithPlaceholders(sql);
+    const bound = bind(sql, params, { ...this.#schema, ...declared.tables });
     if (declared.queries === 0) {
       this.#addTables(declared.tables);
       return Object.keys(declared.tables).length;
@@ -299,9 +366,10 @@ export class DBCert {
     if (declared.queries > 1) {
       throw new SQLError('exec runs at most one query; this text has ' + declared.queries);
     }
-    const compiled = this.#compile(schemaText(this.#schema) + text);
+    const compiled = this.#compile(schemaText({ ...this.#schema, ...bound.tables }) + bound.text);
     this.#addTables(declared.tables);
-    return this.#run(compiled.query, compiled.columns, this.#schema);
+    return this.#run(compiled.query, compiled.columns, { ...this.#schema, ...bound.tables },
+                     bound.rows);
   }
 
   /**
@@ -310,10 +378,12 @@ export class DBCert {
    * query with `?` placeholders is compiled again, once per distinct set
    * of parameters (they become literals); errors that do not depend on
    * them are reported here, by compiling it with NULLs in their place.
+   * A query with a table parameter is only parsed here, since its
+   * columns are known only from the rows it is given.
    */
   compile(sql: string): Statement {
     if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
-    const declared = this.#declare(parseable(sql));
+    const declared = this.#declareWithPlaceholders(sql);
     if (Object.keys(declared.tables).length > 0) {
       throw new SQLError('compile takes a query only; declare tables with exec');
     }
@@ -321,19 +391,22 @@ export class DBCert {
       throw new SQLError('compile takes exactly one query; this text has ' + declared.queries);
     }
     const schema = this.#schema;
-    const prefix = schemaText(schema);
     const at = placeholders(sql);
     if (at.length === 0) {
-      const { query, columns } = this.#compile(prefix + sql);
-      return (params?: Value[]) => {
-        substitute(sql, at, params);
+      const { query, columns } = this.#compile(schemaText(schema) + sql);
+      return (params?: Parameter[]) => {
+        bind(sql, params, schema);
         return this.#run(query, columns, schema);
       };
     }
-    this.#compile(prefix + substitute(sql, at, at.map(() => null)));
-    return (params?: Value[]) => {
-      const { query, columns } = this.#compile(prefix + substitute(sql, at, params));
-      return this.#run(query, columns, schema);
+    if (!at.some(p => p.table)) {
+      this.#compile(schemaText(schema) + bind(sql, at.map(() => null), schema).text);
+    }
+    return (params?: Parameter[]) => {
+      const bound = bind(sql, params, schema);
+      const tables = { ...schema, ...bound.tables };
+      const { query, columns } = this.#compile(schemaText(tables) + bound.text);
+      return this.#run(query, columns, tables, bound.rows);
     };
   }
 
@@ -371,15 +444,28 @@ export class DBCert {
       }
     }
     checkNames(module.columns);
-    return (params?: Value[]) => {
-      substitute('', [], params);
+    return (params?: Parameter[]) => {
+      bind('', params, {});
       return this.#run(module.query, module.columns, module.tables);
     };
   }
 
-  #bind(sql: string, params: Value[] | undefined): string {
-    if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
-    return substitute(sql, placeholders(sql), params);
+  /* #declare on the caller's text, its placeholders replaced by what
+   * parseable puts there; a syntax error at one of them names the `?`. */
+  #declareWithPlaceholders(sql: string): { tables: Schema; queries: number } {
+    try {
+      return this.#declare(parseable(sql));
+    } catch (e) {
+      const m = e instanceof SQLError &&
+        /^Syntax error at line (\d+), column (\d+), at "[0p]"\./.exec(e.message);
+      if (m) {
+        const line = sql.split('\n')[Number(m[1]) - 1] ?? '';
+        if ([...line][Number(m[2]) - 1] === '?') {
+          throw new SQLError(e.message.replace(/at "[0p]"\./, 'at "?".'));
+        }
+      }
+      throw e;
+    }
   }
 
   #declare(sql: string): { tables: Schema; queries: number } {
@@ -418,11 +504,16 @@ export class DBCert {
 
   /* Runs a compiled query.  The database is a proxy that encodes, and
    * checks, a table only when the query reads it: the compiled code reads
-   * a table t as recDot(constants0, "t"), an own-property lookup. */
-  #run(query: Query, columns: Column[], schema: Schema): Row[] {
+   * a table t as recDot(constants0, "t"), an own-property lookup.  The
+   * rows of a table given as a parameter are in `params`. */
+  #run(query: Query, columns: Column[], schema: Schema,
+       params: { [table: string]: Row[] } = {}): Row[] {
     const encoded = new Map<string, unknown>();
     const read = (t: string): unknown => {
-      if (!encoded.has(t)) encoded.set(t, encodeTable(t, schema[t], this.tables[t]));
+      if (!encoded.has(t)) {
+        const rows = hasOwn(params, t) ? params[t] : this.tables[t];
+        encoded.set(t, encodeTable(t, schema[t], rows));
+      }
       return encoded.get(t);
     };
     const db = new Proxy({}, {

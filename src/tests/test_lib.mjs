@@ -296,6 +296,67 @@ await check('parameters are checked', () => {
                 { name: 'SQLError', message: /= between integer and text/ });
 });
 
+// --- Tables as parameters
+
+const emp = [
+  { id: 1, dept: 'eng', salary: 100 },
+  { id: 2, dept: 'eng', salary: 40 },
+  { id: 3, dept: 'ops', salary: 70 },
+  { id: 4, dept: 'ops', salary: null },
+];
+
+await check('a ? in the place of a table takes an array of rows', () => {
+  const db = new DBCert();
+  assert.deepStrictEqual(db.exec('select * from ? where salary > ?;', [emp, 50]),
+                         [{ id: 1, dept: 'eng', salary: 100 }, { id: 3, dept: 'ops', salary: 70 }]);
+  assert.deepStrictEqual(sorted(db.exec('select dept, count(*) as n from ? group by dept;', [emp])),
+                         [{ dept: 'eng', n: 2 }, { dept: 'ops', n: 2 }]);
+  assert.deepStrictEqual(db.exec('table ?;', [[{ a: 1 }]]), [{ a: 1 }]);
+  // in subqueries, with an alias, and next to a declared table
+  assert.deepStrictEqual(db.exec('select a from ? where a in (select b from ?);',
+                                 [[{ a: 1 }, { a: 2 }], [{ b: 2 }]]), [{ a: 2 }]);
+  assert.deepStrictEqual(db.exec('select e.id from ? e, ? d where e.dept = d.name and d.size > 1;',
+                                 [emp, [{ name: 'eng', size: 2 }, { name: 'ops', size: 1 }]]),
+                         [{ id: 1 }, { id: 2 }]);
+  db.exec('create table t (b int);');
+  db.tables.t = [{ b: 1 }];
+  assert.deepStrictEqual(db.exec('select a from ?, t where a = b;', [[{ a: 1 }, { a: 3 }]]), [{ a: 1 }]);
+  // A missing property is NULL; the columns are those of all the rows.
+  assert.deepStrictEqual(db.exec('select a, s from ?;', [[{ a: 1 }, { s: 'x' }]]),
+                         [{ a: 1, s: null }, { a: null, s: 'x' }]);
+  // It is not declared, and leaves db.tables alone.
+  assert.deepStrictEqual(Object.keys(db.schema), ['t']);
+  assert.deepStrictEqual(Object.keys(db.tables), ['t']);
+});
+
+await check('a statement takes a table parameter, compiled per set of columns', () => {
+  const db = new DBCert();
+  const q = db.compile('select a from ? where a > ?;');
+  assert.deepStrictEqual(q([[{ a: 1 }, { a: 5 }], 2]), [{ a: 5 }]);
+  assert.deepStrictEqual(q([[{ a: 9, b: 'x' }], 2]), [{ a: 9 }]);
+  assert.throws(() => q([[{ b: 1 }], 2]), { name: 'SQLError', message: /^Unknown column a/ });
+});
+
+await check('table parameters are checked', () => {
+  const db = new DBCert();
+  for (const [params, message] of [
+    [[[]], /parameter 1 is an empty array, so its columns cannot be told/],
+    [[[{ a: null }]], /column a of parameter 1 holds only nulls/],
+    [[[{ a: 1 }, { a: 'x' }]], /column a of parameter 1 holds both int and text values/],
+    [[5], /parameter 1 is in the place of a table, so it must be an array of rows, not 5/],
+    [[[{ 'my col': 1 }]], /parameter 1 has a column "my col", which SQL cannot name/],
+    [[[{ select: 1 }]], /parameter 1 has a column "select", which SQL cannot name/],
+    [[[{ a: 1.5 }]], /column a of row 0 of parameter 1 is 1.5/],
+    [[[7]], /row 0 of parameter 1 must be an object, not 7/],
+  ]) {
+    assert.throws(() => db.exec('select a from ?;', params), { name: 'TypeError', message }, String(params));
+  }
+  assert.throws(() => db.exec('select a from ? where a = ?;', [[{ a: 1 }], [1]]),
+                { name: 'TypeError', message: /parameter 2 is an array, but its \? is not in the place of a table/ });
+  assert.throws(() => db.exec('select a frm ?;', [[{ a: 1 }]]),
+                { name: 'SQLError', message: 'Syntax error at line 1, column 14, at "?".' });
+});
+
 // --- Prepared statements
 
 await check('compile returns a statement', () => {

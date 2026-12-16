@@ -150,7 +150,7 @@ TSC=tsc
 .PHONY: lib
 lib: lib/index.mjs
 
-lib/index.mjs: lib/index.mts lib/tsconfig.json runtime/loader.d.mts
+lib/index.mjs: lib/index.mts lib/sql.mts lib/tsconfig.json runtime/loader.d.mts
 	$(TSC) -p lib
 
 # Install dbcert
@@ -166,7 +166,7 @@ clean: Makefile.coq
 	rm -f $(PROGRAM)
 	rm -f $(TESTPROGRAM)
 	rm -f dbcert.js dbcert.byte test_compile_sql.js test_compile_sql.byte
-	rm -f lib/index.mjs lib/index.d.mts
+	rm -f lib/index.mjs lib/index.d.mts lib/sql.mjs lib/sql.d.mts
 	rm -f Makefile.coq
 	rm -f Makefile.coq.conf
 	rm -f _CoqProject

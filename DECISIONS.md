@@ -1667,3 +1667,58 @@ than an uncaught exception (native) or `int_of_string` (JavaScript).
 - `test_lib.mjs` checks that positions are in the caller's text, with
   parameters and non-ASCII characters, that a missing `;` is refused, and
   the explanations through `SQLError`.
+
+### D45. Tables as parameters (Phase 4, follow-up)
+
+**Problem.** The brief's example is `db.exec('SELECT * FROM ? WHERE
+salary > ?', [rows, 50])`: a `?` can stand for a table as well as a
+value. D43 did values only. A `?` after `from` became a literal, and the
+query a syntax error. Phase 4 was reported done without it; this
+corrects that.
+
+**Decision.**
+
+* **Which `?` is a table** is decided by where it is, not by the value
+  passed. A `?` right after `from` or `table`, or after a `,` in a FROM
+  clause at the same depth of parentheses, is a table. The value must
+  then be an array of rows, and an array anywhere else is a
+  `TypeError` that says so. Deciding by position keeps a mistake (an
+  array for a value, a number for a table) a clear error rather than a
+  query the compiler then refuses in its own words.
+* **A tokenizer of dbcert's own, `src/lib/sql.mts`**, mirrors the
+  lexer's tokens (strings and their escapes, `-` in integers, `--`
+  comments) to find the placeholders. The character scan it replaces
+  could not tell `from ?` from `a = ?`. Phase 4's DML (next) uses it too.
+* **The table's columns** are every property some row has, in order of
+  first appearance, each typed by its non-null values: integers (numbers
+  or bigints) `int`, strings `text`, booleans `bool`. A missing property
+  is NULL. Refused, as a `TypeError`:
+  - an empty array, or a column NULL in every row, since there is no
+    type to tell: the error says to declare the table instead;
+  - a column with values of two types, or a value of no SQL type;
+  - a column SQL cannot name (not an identifier, or a keyword).
+* **How it is run.** The `?` becomes a name, `dbcert_param_<n>`, with
+  `_` added while it clashes with a declared table. Its `create table`
+  goes in front of the query with the schema's, and its rows go to the
+  compiled code through the same encoding and checks as `db.tables`. It
+  is not declared and does not go in `db.tables`: it lives for one run.
+* **`compile`** with a table parameter only parses the query when it is
+  called, and compiles it at each run. The columns are known only then,
+  so the compiled form is cached per set of columns and values, like a
+  query with values.
+* **Positions.** The library parses the caller's text with a table `?`
+  as `p` (and a value `?` as `0`, D44). A syntax error at a `?` names the
+  `?`, not the stand-in.
+
+**What it does not change.** The query is compiled by the verified
+compiler like any other: a table parameter is, to it, a declared table.
+The inference is glue, outside the trusted base, like the rest of
+`index.mts`: it can make a query fail to compile, not change what it
+computes. The rows are checked against the inferred columns as
+`db.tables` are against declared ones.
+
+**Checked.** `test_lib.mjs`, 3 new checks (37). They cover a table
+parameter with a value parameter, `group by`, `table ?`, `in (select
+... from ?)`, two table parameters joined, one next to a declared table,
+a missing property, the schema and `db.tables` left alone, statements
+across sets of columns, and each error.
