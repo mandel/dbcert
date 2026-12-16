@@ -34,6 +34,7 @@ ToCoq.sql_query  (typed "SQLCoq" AST, OCaml side)
   │  (c) marshal to extracted types   OCaml, unverified   [dbcert: src/extraction/sql_compiler.ml]
   ▼
 Sql_query_to_js.sql_query0  (extracted SQLCoq AST)
+  │  (on a refusal by (a), (b) or (d): sql_explain.ml names the construct at fault)
   │  (d) ToEJson.sql_query_to_js      extracted, VERIFIED up to ImpEJson  [dbcert: src/theories/ToEJson.v]
   │      ├─ weak_well_formed_q                       [SQLFS]        (inferred)
   │      ├─ sql_query_to_alg   (SQLCoq → SQLAlg)     [SQLFS SqlAlgebra]
@@ -129,6 +130,35 @@ a message naming the construct:
   `table t union table t` returned no row (DECISIONS D41).
 
 It returns `Ok ()` or an error and never rewrites the query.
+
+### Explaining a refusal (dbcert, hand-written)
+
+`src/extraction/sql_explain.ml` writes the message when something
+refuses the SQL text:
+
+* the lexer and the parser, called through `Dbcert_lib.statements`,
+  which records where each token starts: the message gives the line and
+  column, the token, and a hint for a known cause (upper-case keywords,
+  `group  by`, `''` in a string, words such as `limit` or `join` the
+  grammar lacks). A text that ends inside a statement, which the lexer's
+  end of file used to end silently, is an error of its own;
+* `ToCoq`, whose `Failure`s it rewords and whose `Not_found` and
+  `Invalid_argument` it explains;
+* the verified compiler's four checks (`weak_well_formed_q`,
+  `is_translatable_q`, `well_formed_q`, `more_well_formed_q`), whose
+  result carries only the refused query in SQL algebra.
+
+For the last two it walks the query as written (`Sql_ast`), with the
+items of each `from` in scope, and reports the first cause it finds: an
+unknown table, column or qualifier; a table referred to by its name
+though aliased; a subquery's column without `as` (the front end renames
+it); an alias reused by a subquery; a column neither grouped nor
+aggregated; `group by` on an expression; two result columns with the
+same name; set operations with different numbers of columns. It runs only
+after a refusal, so it cannot change what compiles; when it finds no
+cause, the message names the check that refused the query and prints
+the SQLCoq query. `tests/test_compile_sql.ml` checks that it blames
+nothing in any query that compiles (D44).
 
 
 `src/extraction/sql_compiler.ml`:
@@ -325,7 +355,7 @@ the verified code):
 | `qcert_lib`: `compiler/lib/*.ml`, `compiler/extraction/{util,logger,sexp,...}.ml`, `js_runtime.ml` | hand-written | no |
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
-| `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
+| `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/sql_explain.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
 | `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
@@ -337,7 +367,7 @@ the verified code):
    `Qcert`, `SQLFS`, `SQLToNRACert`, `JsAst` and runs the extraction, producing
    `extraction/sql_query_to_js.ml{,i}`.
 3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str,coq-qcert,...`
-   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `sql_check.ml`, `js_runtime.ml`,
+   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `sql_check.ml`, `sql_explain.ml`, `js_runtime.ml`,
    `dbcert_lib.ml`, `dbcert.ml` with `-open Qcert_lib` and
    `-open Sql_frontend`.
 4. Link: `qcert_lib`, `coq-qcert.runtime.javascript` and

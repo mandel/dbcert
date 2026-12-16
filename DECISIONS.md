@@ -1555,3 +1555,115 @@ hoc in Chromium: the library, loaded as a module with `dbcert.js` from a
 script tag, runs a query with a parameter and throws the `SQLError` for
 `like`. That browser check is not in the repository: Playwright is not a
 dependency, and the browser tests are Phase 5's.
+
+### D44. Error messages that name the construct (Phase 4)
+
+**Problem.** Phase 4 asks that unsupported SQL fail loudly, naming the
+construct. D41 did that for what the verified semantics leaves
+undefined. The other refusals still spoke in the compiler's terms:
+
+- the parser gave a byte offset (`At offset 54: syntax error.`), and the
+  library's offsets counted the schema it puts in front of the query;
+- a text whose last statement had no `;` compiled nothing and said
+  nothing: the lexer's end of file ended the statement loop. `exec`
+  returned 0 for `select a from t`, and `create table t (a int)` declared
+  no table;
+- the typing pass raised `Not_found` for an unknown table or alias, and
+  `Invalid_argument("List.map2")` for a `union` of queries with different
+  numbers of columns, which the native command line printed as an
+  uncaught exception and `dbcert.js` as `compile: Not_found`;
+- the verified compiler's four checks return only the refused query,
+  which dbcert printed in SQL algebra (`SQLAlg query is ill formed (case
+  1)` and four lines of `Q_Pi (_Select_List ...`): this is how a column
+  neither grouped nor aggregated, an alias reused by a subquery, `group
+  by a + b`, or `t.a` for a table named `s` came out;
+- the lexer failed with ocamllex's own `lexing: empty token` on a
+  character it does not know, on a string still open at the end of the
+  text, and on a `--` comment on the last line.
+
+**Decision.** A new module, `src/extraction/sql_explain.ml`, writes the
+messages, and runs only once the SQL has been refused.
+
+* **Positions.** `Dbcert_lib.statements` now runs the statement loop for
+  `compile_all` and `declarations`. It wraps the lexer to record where
+  each token starts, so a syntax error gives the line, the column (in
+  characters) and the token, and a lexing error the position of the
+  character or of the string at fault. The library parses the caller's
+  text as given, with each `?` replaced by `0`, a literal of the same
+  length, so positions are in that text.
+* **Hints**, for syntax errors whose cause is known from the token or the
+  one before it: keywords in upper case (the lexer knows them only in
+  lower case), `group  by` with two spaces, `''` inside a string, a
+  decimal number, `a-1` read as `a` `-1`, a `select` without `from`, and
+  words dbcert's grammar lacks (`limit`, `join`, `is`, `between`, ...).
+* **A missing `;`** is an error naming the statement's position.
+* **The lexer** is given the text with a newline after it, which closes
+  a final `--` comment and turns a string left open at the end into the
+  lexer's own "not terminated" error.
+* **The typing pass's** `Failure` messages are reworded; its `Not_found`
+  and `Invalid_argument` are caught in `compile_query` and explained.
+* **The verified compiler's refusals.** The error constructors keep the
+  algebra (`{ explanation; sqlalg }`), so the message no longer prints
+  it, and `dbcert -verbose` still does. The explanation comes from a
+  walk of the query as written, with the items of each `from` in scope;
+  the first cause found is reported (ARCHITECTURE §1 lists them). Where
+  there is a way to write the query that compiles, the message gives it:
+  `a as a` in the subquery, or naming its columns, for a subquery's
+  column without `as`; a subquery for `group by` on an expression.
+* **When the walk finds no cause**, the message says so, names the check
+  that refused the query, and prints the query as the front end typed it
+  (SQLCoq, which reads like SQL), not the algebra.
+* **The command line** prints a whole-file error as `file.sql: message` on
+  stderr, and exits with 2, as the uncaught exception did.
+* **Wording.** SQL constructs named in prose are in upper case, as in
+  D41's messages (`GROUP BY`, `CREATE TABLE`); what to write is in lower
+  case, as the lexer requires (`write select`, `group by a`).
+
+**Why after the refusal, and in OCaml.** The explanation decides
+nothing: a query that the checks accept compiles whatever this module
+would say about it, so it adds nothing to the trusted base, like D41's
+check, and less. It is also best effort. The walk models the front end's
+name resolution only as far as the messages need, so, should it be
+wrong, the cost is a less helpful message, never a wrong result. Two
+guards keep it honest. `tests/test_compile_sql.ml` runs the walk, at
+every stage, on every query of the test corpus that compiles (70) and on
+17 more shaped like the ones it explains, and checks that it finds
+nothing to blame. A cause it reports must be really there: each one is
+an error in SQL too, except the alias reused by a subquery, which is
+reported only when the two items share a column name, which is when
+`well_formed_q`'s freshness condition (`fresh_att_in_env`) fails.
+
+**Two front-end limitations it explains rather than fixes:**
+- a subquery's column without `as` gets a name of the typing pass's
+  making (`_c0.a`), so `select a from (select a from t) q` fails. This is
+  the naming bug of D41 again, in `toCoq.ml`, an upstream candidate;
+- an alias reused by a subquery is legal SQL that the verified
+  compiler's freshness condition refuses.
+
+**Correction to D7.** D7 says the outer result of `compile_all` fails
+only on lexing and syntax errors. Since Phase 1 it also failed when the
+typing pass raised `Failure` (an unknown column, `distinct`), and the
+typing pass's other exceptions escaped it. Now: the outer result fails on
+lexing and syntax errors, on text that ends inside a statement, on
+`insert`, and when the typing pass refuses a query, always with an
+explanation. A query the verified compiler refuses still has its own
+error in the list.
+
+**Also resolved.** D35's open item: an integer literal beyond the host's
+`int` (2^62−1 native, 2^31−1 in `dbcert.js`) is now `Lexing error at
+line l, column c: the integer ... is too large.` in both builds, rather
+than an uncaught exception (native) or `int_of_string` (JavaScript).
+
+**Checked.**
+- `tests/golden/unit.out` changes for the four queries of
+  `tests/unit.sql` the verified compiler refuses, and nowhere else: three
+  `GROUP BY` on an expression, and the alias reused by a subquery.
+- `test_compile_sql` has 172 checks (85 before), native and under
+  js_of_ocaml.
+- `test_dbcert_js.js` checks the exact message for a missing `;`, an
+  unterminated string, an unexpected character, an unknown table and a
+  syntax error.
+- `test_data_model.js` checks the §3 messages.
+- `test_lib.mjs` checks that positions are in the caller's text, with
+  parameters and non-ASCII characters, that a missing `;` is refused, and
+  the explanations through `SQLError`.

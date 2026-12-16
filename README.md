@@ -128,8 +128,9 @@ db.exec("select name from emp where name like 'A%';");
   are numbers, and a `RangeError` beyond ±(2^53 − 1); `new DBCert({
   integers: 'bigint' })` returns bigints instead.
 * SQL dbcert does not accept is an `SQLError` with the compiler's
-  explanation, which names the construct ([DATA-MODEL.md](DATA-MODEL.md)
-  §3). Queries mean what the verified semantics says, which differs from
+  explanation, which names the construct, and gives the line and column
+  in the text passed to `exec` or `compile` for a syntax error
+  ([DATA-MODEL.md](DATA-MODEL.md) §3). Queries mean what the verified semantics says, which differs from
   standard SQL in a few places (§4: `count(e)` counts NULLs, `union`
   keeps duplicates, ...).
 * Parameters become SQL literals, so a query with parameters is compiled
@@ -246,6 +247,12 @@ which would otherwise run and return no row (DECISIONS D41). It is not
 part of the trusted base for the results of the queries dbcert runs: it
 can only refuse a query, never change one, so a query that compiles
 reaches the verified translation exactly as the front end produced it.
+
+`src/extraction/sql_explain.ml` writes the error messages for the
+queries the front end or the verified compiler refuses, naming the
+construct at fault (DECISIONS D44). It is not part of the trusted base
+either: it runs only once a query has been refused, and decides nothing
+about which queries compile.
 
 <!-- ## Packaging -->
 
