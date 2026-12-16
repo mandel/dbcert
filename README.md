@@ -97,6 +97,10 @@ node src/dbcertRun.js src/tests/simple/org1.js src/tests/simple/db1.json
 
 ## Running compiled queries
 
+[DATA-MODEL.md](DATA-MODEL.md) describes the JSON encoding of databases
+and results, and exactly which SQL dbcert accepts and what it means,
+including where that differs from standard SQL.
+
 A compiled query is the text of one function, `query`, which calls the
 functions of Q*cert's runtime by name. `src/runtime/` holds two ES modules,
 with no globals and no Node.js API, that run it in Node.js or a browser:

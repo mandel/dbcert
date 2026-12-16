@@ -1,0 +1,148 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Every behaviour DATA-MODEL.md states, as a check.  The expected values
+// are what dbcert does today, not what standard SQL does: where the two
+// differ, DATA-MODEL.md §4 says so, and a change here means that table
+// must change too.  Run from the src/ directory, after make js:
+//   node tests/test_data_model.js
+
+const assert = require('assert');
+const path = require('path');
+
+const src = path.join(__dirname, '..');
+const dbcert = require(path.join(src, 'dbcert.js'));
+
+const schema = 'create table t (a int, b int, s text, f bool);\n';
+const n = x => ({ $nat: x });
+const db = { t: [
+  { a: n(7), b: n(2), s: 'John', f: true },
+  { a: n(3), b: null, s: 'Ann',  f: false },
+  { a: null, b: n(5), s: null,   f: null },
+] };
+
+// [section of DATA-MODEL.md, query, expected rows or { error: substring }]
+const cases = [
+  // §2 Results: column names
+  ['2', 'select a from t;', [{ a: n(7) }, { a: n(3) }, { a: null }]],
+  ['2', 'select x.a from t x;', [{ a: n(7) }, { a: n(3) }, { a: null }]],
+  ['2', 'select a as x from t;', [{ x: n(7) }, { x: n(3) }, { x: null }]],
+  ['2', 'select a as my_name from t;', [{ name: n(7) }, { name: n(3) }, { name: null }]],
+  ['2', 'table t;', db.t.map(r => ({ 't.a': r.a, 't.b': r.b, 't.s': r.s, 't.f': r.f }))],
+  ['2', 'select * from t;', db.t.map(r => ({ 'c0.a': r.a, 'c0.b': r.b, 'c0.s': r.s, 'c0.f': r.f }))],
+  ['2', 'select null as g, a + null as x from t where a = 7;', [{ g: null, x: null }]],
+
+  // §3 The accepted subset
+  ['3', 'select a + b as x, a - b as y, a * b as z, - a as w from t where a = 7;',
+        [{ x: n(9), y: n(5), z: n(14), w: n(-7) }]],
+  ['3', 'select s from t where a = 7 or b = 5;', [{ s: 'John' }, { s: null }]],
+  ['3', 'select s from t where not (a = 7);', [{ s: 'Ann' }]],
+  ['3', "select a from t where s <> 'Ann';", [{ a: n(7) }]],
+  ['3', 'select s from t where a > all (select b from t where b < 3);', [{ s: 'John' }, { s: 'Ann' }]],
+  ['3', 'select s from t where (a, b) in (select a, b from t);', [{ s: 'John' }]],
+  ['3', 'select s from t where a in (select b from t);', []],
+  ['3', 'select q.x from (select a from t) q(x) where q.x > 5;', [{ x: n(7) }]],
+  ['3', 'select f, count(*) as c from t group by f having count(*) > 0;',
+        [{ f: true, c: n(1) }, { f: false, c: n(1) }, { f: null, c: n(1) }]],
+
+  // §3 Rejected, loudly
+  ['3', 'select a / b as x from t;', { error: 'Unknown return type of symbol /' }],
+  ['3', 'select a % b as x from t;', { error: 'Unknown return type of symbol %' }],
+  ['3', 'select min(a) as x from t;', { error: 'Unknown return type of aggregate symbol min' }],
+  ['3', 'select distinct a from t;', { error: 'SQLCoq does not handle DISTINCT' }],
+  ['3', 'select a from t group by a order by a;', { error: 'SQLCoq does not handle ORDER BY' }],
+  ['3', 'select s from t where a = (select b from t where b = 2);',
+        { error: 'SQLCoq does not handle predicates applied to queries' }],
+  ['3', 'select a from (select a from t);', { error: 'Nested queries in FROM must be named' }],
+  ['3', 'select a from (select a from t) q;', { error: 'ill formed (case 1)' }],
+  ['3', 'select a, a from t;', { error: 'not translatable' }],
+  ['3', 'select count(*) as c from t group by a + b;', { error: 'not translatable' }],
+  ['3', 'select s + s as x from t;', { error: 'not translatable' }],
+  ['3', 'select sum(s) as x from t;', { error: 'not translatable' }],
+  ['3', 'select a, count(*) as c from t;', { error: 'ill formed (case 2)' }],
+  ['3', 'insert into t values (1, 2, \'x\', true);', { error: 'Expecting CREATE or SELECT query' }],
+  ['1', 'SELECT a FROM t;', { error: 'syntax error' }],
+  ['1', 'select a from t group  by a;', { error: 'syntax error' }],
+  ['1', 'select a-1 as x from t;', { error: 'syntax error' }],
+  ['1', "select a from t where s = 'O''Neil';", { error: 'syntax error' }],
+  ['1', 'select a from t where a = 1.5;', { error: 'syntax error' }],
+  ['1', 'select 1 as x;', { error: 'syntax error' }],
+  ['1', 'select a from t where f;', { error: 'syntax error' }],
+  ['1', "select a from t where s not like 'J%';", { error: 'syntax error' }],
+
+  // §4 Accepted, but not standard SQL
+  ['4', 'select count(a) as x from t;', [{ x: n(3) }]],
+  ['4', 'select avg(b) as x from t;', [{ x: n(2) }]],
+  ['4', 'select count(*) as x from t where a = 100;', []],
+  ['4', 'select sum(b) as x from t where a = 100;', []],
+  ['4', 'select a from t union select b from t;',
+        [{ a: n(7) }, { a: n(3) }, { a: null }, { a: n(2) }, { a: null }, { a: n(5) }]],
+  ['4', 'select a from t intersect select b from t;', []],
+  ['4', 'select a from t except select b from t;', [{ a: null }, { a: n(3) }, { a: n(7) }]],
+  ['4', "select s from t where s < 'B';", []],
+  ['4', "select s from t where s like 'J%';", []],
+  ['4', 'select s from t where f = true;', []],
+  ['4', 'select a + s as x from t;', [{ x: null }, { x: null }, { x: null }]],
+];
+
+async function main() {
+  const { loadQuery } = await import(path.join(src, 'runtime', 'loader.mjs'));
+  const { queryExec } = await import(path.join(src, 'runtime', 'queryExec.mjs'));
+  let failures = 0;
+  for (const [section, sql, expected] of cases) {
+    const r = dbcert.compileSQL(schema + sql);
+    try {
+      if (expected.error !== undefined) {
+        assert.ok(r.error !== undefined, 'compiled, expected an error');
+        assert.ok(r.error.includes(expected.error), r.error.slice(0, 120));
+      } else {
+        assert.ok(r.ok !== undefined, r.error);
+        const rows = queryExec(loadQuery(r.ok, dbcert.runtime), db);
+        assert.deepStrictEqual(rows, expected);
+      }
+      console.log('ok   §' + section + ' ' + sql);
+    } catch (e) {
+      failures++;
+      console.log('FAIL §' + section + ' ' + sql + '\n     ' + e.message.split('\n')[0]);
+    }
+  }
+
+  // §2 Integers: inputs must be { $nat: n }; results beyond 2^53 are refused.
+  const square = loadQuery(dbcert.compileSQL('create table t (a int);\nselect a * a as x from t;').ok,
+                           dbcert.runtime);
+  const plus = loadQuery(dbcert.compileSQL('create table t (a int);\nselect a + 1 as x from t;').ok,
+                         dbcert.runtime);
+  const extra = [
+    ['an integer result beyond 2^53 is a RangeError',
+     () => assert.throws(() => queryExec(square, { t: [{ a: n(100000000) }] }), RangeError)],
+    ['a plain JSON number as an integer is not checked, and fails at run time',
+     () => assert.throws(() => queryExec(plus, { t: [{ a: 7 }] }), TypeError)],
+    ['constraints are not enforced', () => {
+      const q = loadQuery(dbcert.compileSQL(
+        'create table u (a int not null primary key, s varchar(3));\nselect a, s from u;').ok, dbcert.runtime);
+      const rows = [{ a: null, s: 'toolong' }, { a: n(1), s: 'x' }, { a: n(1), s: 'y' }];
+      assert.deepStrictEqual(queryExec(q, { u: rows }), rows);
+    }],
+  ];
+  for (const [name, check] of extra) {
+    try { check(); console.log('ok   §2 ' + name); }
+    catch (e) { failures++; console.log('FAIL §2 ' + name + '\n     ' + e.message.split('\n')[0]); }
+  }
+
+  const total = cases.length + extra.length;
+  console.log('\n' + total + ' checks, ' + failures + ' failures');
+  process.exit(failures === 0 ? 0 : 1);
+}
+
+main();

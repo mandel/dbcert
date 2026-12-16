@@ -3,3 +3,4 @@
 # Hand-written tests, not compiler output
 !test_queryExec.js
 !test_dbcert_js.js
+!test_data_model.js

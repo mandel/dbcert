@@ -75,6 +75,32 @@ Found on the way, not fixed (open items below): generated code grows
 exponentially with expression size, in both builds (D36); the native
 command line crashes on an integer literal beyond 2^62−1 (D35).
 
+## Phase 3 — Runtime and execution: in review
+
+Four stacked pull requests into `next`, to merge in order:
+mandel/dbcert#3, #4, #5, #6.
+
+| Step | Status | Notes |
+|---|---|---|
+| Runtime as an ES module, no globals, no Node.js API; CLI runner separate | **#3** | `src/runtime/queryExec.mjs`; two implicit globals removed; `dbcertRun.js` stays CommonJS (DECISIONS D37). |
+| Loader with `new Function` | **#4** | `src/runtime/loader.mjs`, `loadQuery` (D38). |
+| Precompiled mode for CSP-restricted browsers, documented | **#4** | `dbcert -esm` and `moduleSource`, byte-identical; checked in Chromium under `script-src 'self'` (D38). `dbcert.js` now defines one browser global, `dbcert`. |
+| NULL results | **#5** | A computed NULL came back as `true`, `0` or `""`; fixed (D39). |
+| DATA-MODEL.md: marshalling and the exact SQL subset | **#6** | Grammar, canonical subset, rejections, differences from standard SQL; 52 checks in `tests/test_data_model.js` (D40). |
+
+### Phase 3 numbers
+
+| Measurement | Value |
+|---|---|
+| Runtime checks (`test_queryExec.js`) | 25 of 25 |
+| Native unit tests | 85 of 85 |
+| Golden cases, now also run with `-esm` | 8 of 8, results unchanged |
+| JavaScript build vs golden files | 85 of 85 |
+| Interface checks (`test_dbcert_js.js`) | 16 of 16 |
+| Data-model checks (`test_data_model.js`) | 52 of 52 |
+| `.v` files touched | 0 |
+| `Admitted` / `admit.` | 0 / 0 |
+
 ## Port to Rocq 9.0 — done
 
 | Step | Status | Notes |
@@ -204,6 +230,14 @@ that environment begins at step 3.
   "fail loudly, naming the construct".
 * The `dbcert-rocq9` environment's setup script does not install
   js_of_ocaml yet (`apt-get install js-of-ocaml`).
+* **For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): report
+  result column names from the compiler, since the runtime mangles names
+  containing `_`; pass input NULLs in the verified, typed encoding;
+  validate rows against the schema (integers as `{ $nat: n }`); reject at
+  compile time the constructs that are silently UNKNOWN or NULL (string
+  order, `like`, boolean equality, integer plus text); and replace the
+  "not translatable" and "ill formed" messages, which print SQL algebra,
+  with ones naming the construct.
 * The opam files of all four repositories are written but not exercised
   with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the
