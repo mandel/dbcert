@@ -31,14 +31,24 @@ From Qcert Require Import TechRule DesignerRule.
 
 Extract Inlined Constant PrimFloat.neg_infinity => "Float.neg_infinity".
 
-(* Rocq 9: primitive integers and Float64.frshiftexp reach the extracted
-   code (through Corelib's Z.frexp).  Without a realizer, extraction emits
-   top-level "failwith" stubs that raise as soon as the module is loaded.
-   Map them onto the kernel's own implementations; floats are extracted as
-   native OCaml floats, hence the conversions around Float64. *)
-Require ExtrOCamlInt63.
-Extract Constant PrimFloat.frshiftexp =>
-  "(fun f -> let (m, e) = Float64.frshiftexp (Float64.of_float f) in (Float64.to_float m, e))".
+(* Rocq 9: Corelib's Z.frexp reaches the extracted code, and through it
+   the primitive PrimFloat.frshiftexp and the primitive 63-bit integers of
+   Uint63.to_Z.  Without a realizer, extraction emits top-level "failwith"
+   stubs that raise as soon as the module is loaded.
+
+   Realize Z.frexp itself, so that no primitive integer is extracted.  The
+   alternative, ExtrOCamlInt63, maps them onto the Rocq kernel's Uint63,
+   whose representation is chosen for the word size of the machine Rocq
+   was built on: under js_of_ocaml, where OCaml ints have 32 bits, its
+   63-bit constants are truncated, and the kernel also needs OCaml threads.
+
+   Z.frexp f is (m, to_Z se - 2101) where (m, se) = frshiftexp f, and
+   frshiftexp returns (f, 0) on zeros, infinities and NaN, and otherwise
+   OCaml's frexp with the exponent shifted by 2101 (FloatOps.shift). *)
+Extract Constant FloatOps.Z.frexp =>
+  "(fun f -> match Stdlib.classify_float f with
+             | Stdlib.FP_zero | Stdlib.FP_infinite | Stdlib.FP_nan -> (f, -2101)
+             | Stdlib.FP_normal | Stdlib.FP_subnormal -> Stdlib.frexp f)".
 
 Extract Constant Digits.nat_to_string10 => "(fun x -> string_of_int x)".
 (* Q*cert master prints integer constants as JavaScript BigInt literals
