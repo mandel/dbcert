@@ -110,6 +110,37 @@ test: test-runtime $(PROGRAM) $(TESTPROGRAM)
 test-runtime:
 	node tests/test_queryExec.js
 
+## The compiler as a JavaScript module, built with js_of_ocaml
+
+# dbcert.js exports compileSQL and the Q*cert runtime (see
+# extraction/dbcertJS.ml).  The library objects are the native build's,
+# compiled to bytecode, and js_of_ocaml turns the bytecode into JavaScript.
+# bigstringaf, which Uri pulls in, ships its own JavaScript primitives.
+JSOO=js_of_ocaml
+JSOOFLAGS=--opt 3
+JSOO_PRIMITIVES=$(shell ocamlfind query bigstringaf)/runtime.js
+LIBCMO=$(filter-out extraction/dbcert.cmo,$(CMO))
+BYTELINK=$(OCAMLC) $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB)
+
+js: dbcert.js
+
+dbcert.js: $(CMI) $(LIBCMO) extraction/dbcertJS.ml
+	$(OCAMLC) -c $(FLAGS) $(OTHERLIB),js_of_ocaml $(QCERTLIB) $(DCERTLIB) extraction/dbcertJS.ml
+	$(BYTELINK) -package js_of_ocaml -o dbcert.byte $(LIBCMO) extraction/dbcertJS.cmo
+	$(JSOO) $(JSOOFLAGS) $(JSOO_PRIMITIVES) -o $@ dbcert.byte
+
+# The unit tests of test_compile_sql, compiled to JavaScript and run under
+# Node.js: the JavaScript build is held to the same golden files, byte for
+# byte, as the native one.
+test_compile_sql.js: $(CMI) $(LIBCMO) tests/$(TESTPROGRAM).ml
+	$(OCAMLC) -c $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB) -o tests/$(TESTPROGRAM).cmo tests/$(TESTPROGRAM).ml
+	$(BYTELINK) -o test_compile_sql.byte $(LIBCMO) tests/$(TESTPROGRAM).cmo
+	$(JSOO) $(JSOOFLAGS) $(JSOO_PRIMITIVES) -o $@ test_compile_sql.byte
+
+test-js: test_compile_sql.js dbcert.js
+	node test_compile_sql.js
+	node tests/test_dbcert_js.js
+
 # Install dbcert
 BIN=$(dir $(shell which ocamlopt))
 
@@ -122,6 +153,7 @@ clean: Makefile.coq
 	$(MAKE) -C extraction cleanall
 	rm -f $(PROGRAM)
 	rm -f $(TESTPROGRAM)
+	rm -f dbcert.js dbcert.byte test_compile_sql.js test_compile_sql.byte
 	rm -f Makefile.coq
 	rm -f Makefile.coq.conf
 	rm -f _CoqProject

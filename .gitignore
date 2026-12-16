@@ -32,3 +32,6 @@ Makefile.coq.conf
 eval_sql_query.ml
 eval_sql_query.mli
 
+dbcert.js
+test_compile_sql.js
+*.byte

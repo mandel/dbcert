@@ -2,3 +2,4 @@
 !golden/*.js
 # Hand-written tests, not compiler output
 !test_queryExec.js
+!test_dbcert_js.js
