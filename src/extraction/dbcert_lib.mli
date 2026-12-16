@@ -98,3 +98,9 @@ val runtime : string
 (** The line that turns a compiled query into a CommonJS module, as
     [src/dbcertRun.js] expects it. *)
 val module_exports : string
+
+(** The line that turns a compiled query, preceded by {!runtime}, into an ES
+    module instead: [export { query };].  This is the precompiled form, for
+    pages whose Content-Security-Policy forbids evaluating code at run
+    time, which [runtime/loader.mjs] needs. *)
+val esm_exports : string

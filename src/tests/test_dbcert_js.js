@@ -26,8 +26,9 @@ const src = path.join(__dirname, '..');
 const dbcert = require(path.join(src, 'dbcert.js'));
 
 async function main() {
-  // runtime/queryExec.mjs is an ES module.
+  // The runtime is made of ES modules.
   const { queryExec } = await import(path.join(src, 'runtime', 'queryExec.mjs'));
+  const { loadQuery, moduleSource } = await import(path.join(src, 'runtime', 'loader.mjs'));
 
   const moduleExports = 'module.exports = { query };\n';
   const org1 = 'create table employees (name text, age int);\n' +
@@ -68,6 +69,43 @@ async function main() {
     const golden = fs.readFileSync(path.join(src, 'tests/golden/simple_org1.run'), 'utf8');
     assert.strictEqual('simple_org1.js: ' + JSON.stringify(queryExec(query, db)) + '\n', golden);
   });
+
+  const db1 = JSON.parse(fs.readFileSync(path.join(src, 'tests/simple/db1.json'), 'utf8'));
+  const run1 = fs.readFileSync(path.join(src, 'tests/golden/simple_org1.run'), 'utf8');
+
+  check('loadQuery gives a query that runs to the golden result', () => {
+    const query = loadQuery(dbcert.compileSQL(org1).ok, dbcert.runtime);
+    assert.strictEqual('simple_org1.js: ' + JSON.stringify(queryExec(query, db1)) + '\n', run1);
+  });
+
+  check('loadQuery leaves nothing in the global scope', () => {
+    loadQuery(dbcert.compileSQL(org1).ok, dbcert.runtime);
+    // query is the compiled function; the others are Q*cert runtime functions.
+    for (const name of ['query', 'distinct', 'array', 'DAY']) {
+      assert.ok(!(name in globalThis), name);
+    }
+  });
+
+  check('loadQuery and moduleSource refuse what is not text', () => {
+    assert.throws(() => loadQuery(undefined, dbcert.runtime), TypeError);
+    assert.throws(() => loadQuery(dbcert.compileSQL(org1).ok, null), TypeError);
+    assert.throws(() => moduleSource({}, dbcert.runtime), TypeError);
+  });
+
+  // The precompiled mode: the module is written ahead of time and imported.
+  const os = require('os');
+  const url = require('url');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbcert-esm-'));
+  try {
+    const file = path.join(dir, 'org1.mjs');
+    fs.writeFileSync(file, moduleSource(dbcert.compileSQL(org1).ok, dbcert.runtime));
+    const { query } = await import(url.pathToFileURL(file).href);
+    check('a module from moduleSource runs to the golden result', () => {
+      assert.strictEqual('simple_org1.js: ' + JSON.stringify(queryExec(query, db1)) + '\n', run1);
+    });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 
   check('non-ASCII string literals survive the round trip', () => {
     const r = dbcert.compileSQL("create table t (a text);\nselect a from t where a = 'héllo ☃';");

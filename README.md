@@ -72,6 +72,9 @@ const { compileSQL } = require('./src/dbcert.js');
 compileSQL('create table t (a int); select a from t;');
 ```
 
+In a browser, a plain `<script src="dbcert.js">` defines a single global,
+`dbcert`, with the same two properties.
+
 `make -C src test-js` checks it against the same golden files as the
 native build, byte for byte. Under js_of_ocaml OCaml integers have 32
 bits, so integer literals above 2147483647 are refused there (DECISIONS
@@ -91,6 +94,59 @@ To run the compiled JavaScript:
 ```
 node src/dbcertRun.js src/tests/simple/org1.js src/tests/simple/db1.json
 ```
+
+## Running compiled queries
+
+A compiled query is the text of one function, `query`, which calls the
+functions of Q*cert's runtime by name. `src/runtime/` holds two ES modules,
+with no globals and no Node.js API, that run it in Node.js or a browser:
+
+* `queryExec.mjs`: `queryExec(query, db)` runs `query` on a database of
+  plain JSON rows (`{ table: [ { column: value, ... } ] }`) and returns
+  the result rows.
+* `loader.mjs`: two ways to turn compiled text into the `query` function.
+
+`loadQuery(code, runtime)` evaluates the code with `new Function`, in a
+scope of its own:
+
+```
+import dbcert from './src/dbcert.js';    // CommonJS, built by make -C src js
+import { loadQuery } from './src/runtime/loader.mjs';
+import { queryExec } from './src/runtime/queryExec.mjs';
+
+const { ok } = dbcert.compileSQL('create table t (a int); select a from t;');
+const query = loadQuery(ok, dbcert.runtime);
+queryExec(query, { t: [ { a: { $nat: 1 } }, { a: null } ] });
+// [ { a: { '$nat': 1 } }, { a: null } ]
+```
+
+### Precompiled mode, for a Content-Security-Policy
+
+`new Function` evaluates code at run time, which a page whose
+Content-Security-Policy lacks `'unsafe-eval'` may not do. For such pages,
+compile the queries ahead of time into ES modules and import them like
+any other script:
+
+```
+dbcert -esm queries.sql                  # writes queries.mjs, queries_1.mjs, ...
+```
+```
+import { query } from './queries.mjs';
+import { queryExec } from './src/runtime/queryExec.mjs';
+queryExec(query, db);
+```
+
+`dbcert -esm` links the runtime into each module and ends it with
+`export { query };`. `moduleSource(code, runtime)` in `loader.mjs` writes
+the same text from `compileSQL`'s output, for build steps that run in
+JavaScript. `node src/dbcertRun.js` accepts both `-link` and `-esm` files.
+
+Neither path checks the code it loads: it must come from dbcert, since it
+runs with the page's privileges.
+
+Under such a policy `dbcert.js` itself still works, since js_of_ocaml's
+output evaluates no strings: a page can compile SQL, but only run what was
+precompiled.
 
 ## What is verified, and what is trusted
 

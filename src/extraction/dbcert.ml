@@ -19,6 +19,7 @@ let dash72 = "------------------------------------------------------------------
 let output = ref None
 let input_files = ref []
 let link = ref false
+let esm = ref false
 let verbose = ref false
 let optim = ref false
 
@@ -32,6 +33,8 @@ let args_list =
        "<file> Generated JavaScript File");
       ("-link", Arg.Unit (fun () -> link := true),
        "Link the JavaScript runtime");
+      ("-esm", Arg.Unit (fun () -> esm := true; link := true),
+       "Link the JavaScript runtime and write an ES module (.mjs)");
       ("-optim", Arg.Unit (fun () -> optim := true),
        "With optimizations");
       ("-verbose", Arg.Unit (fun () -> verbose := true),
@@ -56,7 +59,7 @@ let output_file fileSQL index =
     end
   in
   let postfix = if index > 0 then "_" ^ (string_of_int index) else "" in
-  base ^ postfix ^ ".js"
+  base ^ postfix ^ (if !esm then ".mjs" else ".js")
 
 let emit fileSQL index (q : Dbcert_lib.query_result) =
   Printf.printf "%s" dash72;
@@ -72,7 +75,9 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
   begin match q.Dbcert_lib.javascript with
   | Ok js ->
       let runtime = if !link then Dbcert_lib.runtime else "" in
-      let content = runtime ^ js ^ Dbcert_lib.module_exports in
+      let exports =
+        if !esm then Dbcert_lib.esm_exports else Dbcert_lib.module_exports in
+      let content = runtime ^ js ^ exports in
       if !verbose then Printf.printf "Corresponding JS query: %s\n" content;
       let file = output_file fileSQL index in
       Printf.printf "Corresponding JS query generated in: %s\n" file;

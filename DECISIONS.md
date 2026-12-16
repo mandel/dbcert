@@ -1226,3 +1226,53 @@ Both the alias and the column may contain `_`, so no rule applied to the
 key alone can recover the name. The fix is for the compiler to report
 each result column's visible name with the code it generates, which is
 Phase 4's API work; this PR is a pure refactor and does not change it.
+
+### D38. Loading compiled queries, and the precompiled mode (Phase 3)
+
+`src/runtime/loader.mjs` turns compiled text into the `query` function
+`queryExec` takes. `loadQuery(code, runtime)` evaluates
+`"use strict"; runtime; code; return query;` with `new Function`, so the
+runtime's functions and `query` stay in a scope of their own: a test
+checks that `query`, two runtime functions and the runtime's `DAY`
+constant do not reach `globalThis`. Strict mode is safe here (D37).
+
+`new Function` is evaluation at run time, which a Content-Security-Policy
+without `'unsafe-eval'` forbids. The precompiled mode avoids it: the
+query is written ahead of time as an ES module, the runtime followed by
+the query and `export { query };`, and loaded with an ordinary `import`.
+Two ways produce the same text, checked byte for byte on `org1`:
+
+* `dbcert -esm` (new option; it implies `-link`) writes `<name>.mjs`.
+  `Dbcert_lib.esm_exports` is the final line, beside `module_exports`.
+* `moduleSource(code, runtime)` in `loader.mjs`, for build steps written
+  in JavaScript around `dbcert.js`.
+
+`dbcertRun.js` runs either kind of file. `tests/run-golden.sh` now also
+compiles every case that has a database with `-esm`, runs the modules, and
+requires the same results as with `-link`: 20 queries, identical. The
+golden files themselves are unchanged.
+
+The loader does not check the code it loads. It runs with the caller's
+privileges, so it must come from dbcert, not from a user; the README says
+so. The loader validates only that both arguments are strings.
+
+**Checked in a browser.** Chromium (Playwright), with the pages served
+under `Content-Security-Policy: script-src 'self'` and again without it:
+
+| Page | With the policy | Without |
+|---|---|---|
+| precompiled: `import { query } from './queries.mjs'` (from `dbcert -esm`), then `queryExec` | runs, correct result | runs, correct result |
+| `dbcert.compileSQL`, then `loadQuery`, then `queryExec` | `compileSQL` works; `loadQuery` throws `EvalError` | runs, correct result |
+
+The harness (a 15-line static server that adds the header, and a
+Playwright script) is not in the repository, since Playwright is not a
+dependency of dbcert; it belongs with Phase 5's browser tests.
+
+**Globals of `dbcert.js` in a browser.** The same check showed that
+`Js.export` (D35) defines `compileSQL` and `runtime` as globals of their
+own when there is no CommonJS `module`; D35's comment in `dbcertJS.ml`
+named a `jsoo_exports` object that does not exist. `dbcertJS.ml` now keeps
+`module.exports` under CommonJS and otherwise defines a single global,
+`dbcert`, holding both. Checked in Chromium: `typeof dbcert` is `object`,
+`compileSQL` and `runtime` are undefined globally. Node.js tests are
+unchanged.

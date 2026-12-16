@@ -56,19 +56,21 @@ async function main() {
         }
     }
 
-    // The module must not lean on Node.js, so that browsers can load it, and
+    // The modules must not lean on Node.js, so that browsers can load it, and
     // must not leave anything in the global scope.  As an ES module it is
     // strict, so an implicit global would have thrown above already.
-    const source = fs.readFileSync(runtimeFile, 'utf8');
     const extra = [];
-    for (const [name, pattern] of [
-        ['no require',      /\brequire\s*\(/],
-        ['no module.exports', /\bmodule\.exports\b/],
-        ['no process',      /\bprocess\./],
-        ['no Buffer',       /\bBuffer\b/],
-        ['no globalThis',   /\bglobalThis\b/],
-    ]) {
-        extra.push([name, () => assert.ok(!pattern.test(source))]);
+    for (const file of ['queryExec.mjs', 'loader.mjs']) {
+        const source = fs.readFileSync(path.join(path.dirname(runtimeFile), file), 'utf8');
+        for (const [name, pattern] of [
+            ['no require',      /\brequire\s*\(/],
+            ['no module.exports', /\bmodule\.exports\b/],
+            ['no process',      /\bprocess\./],
+            ['no Buffer',       /\bBuffer\b/],
+            ['no globalThis',   /\bglobalThis\b/],
+        ]) {
+            extra.push([file + ': ' + name, () => assert.ok(!pattern.test(source))]);
+        }
     }
     extra.push(['no global left behind', () => {
         for (const g of ['column', 'tableName']) assert.ok(!(g in globalThis), g);

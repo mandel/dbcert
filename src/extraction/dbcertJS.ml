@@ -17,8 +17,11 @@
       [{ ok: <JavaScript source> }] or [{ error: <message> }];
     - [runtime], the Q*cert JavaScript runtime the compiled code calls into.
 
-    Under Node.js they are properties of [module.exports]; in a browser,
-    of the global [jsoo_exports] object.
+    Under Node.js, or any CommonJS loader, they are properties of
+    [module.exports].  Loaded with a plain script tag, they are properties
+    of a single global object, [dbcert]: [dbcert.compileSQL].
+    ([Js.export] alone would make each of them a global of its own there,
+    [runtime] included.)
 
     This is unverified glue over {!Dbcert_lib.compile_sql}: it converts
     strings between JavaScript and OCaml and turns the result into an
@@ -41,6 +44,18 @@ let compile_sql (sql : Js.Unsafe.any) =
         error "compileSQL: the query is too deeply nested (stack overflow)"
     | exception e -> error ("compileSQL: " ^ Printexc.to_string e)
 
+let commonjs : bool =
+  Js.to_bool
+    (Js.Unsafe.js_expr
+       "typeof module === 'object' && module !== null \
+        && typeof module.exports === 'object'")
+
 let () =
-  Js.export "compileSQL" (Js.wrap_callback compile_sql);
-  Js.export "runtime" (Js.string Dbcert_lib.runtime)
+  let compile = Js.Unsafe.inject (Js.wrap_callback compile_sql) in
+  let runtime = Js.Unsafe.inject (Js.string Dbcert_lib.runtime) in
+  if commonjs then begin
+    Js.export "compileSQL" compile;
+    Js.export "runtime" runtime
+  end else
+    Js.Unsafe.set Js.Unsafe.global "dbcert"
+      (Js.Unsafe.obj [| ("compileSQL", compile); ("runtime", runtime) |])
