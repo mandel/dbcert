@@ -9,8 +9,9 @@ silently.
 
 Where dbcert differs from standard SQL, §4 says so. Most of those
 differences come from the verified semantics itself, not from the glue,
-and are not bugs to patch around; some are silent, and Phase 4 is to make
-those fail loudly instead.
+and are not bugs to patch around. Where the verified semantics gives an
+operator no meaning for its argument types, dbcert rejects the query at
+compile time rather than run it (§3, DECISIONS D41).
 
 ## 1. Lexical rules
 
@@ -147,8 +148,10 @@ condition (`where f` is a syntax error; `not like` too).
 
 ### Canonical SQL: what then compiles
 
-After parsing, a typing pass (SQLToNRACert's `toCoq.ml`) and the verified
-translation reject more. What compiles is:
+After parsing, a typing pass (SQLToNRACert's `toCoq.ml`), dbcert's check
+of what the verified semantics defines (`src/extraction/sql_check.ml`,
+DECISIONS D41) and the verified translation reject more. What compiles
+is:
 
 * **`create table`** with `int`, `text` and `bool` columns.
 * **Queries**: `select [all] item, ... from from_item, ...` with optional
@@ -164,8 +167,15 @@ translation reject more. What compiles is:
 * **Conditions**: `and`, `or`, `not`, `true`; `=` and `<>` on two
   integers or two strings; `<`, `<=`, `>`, `>=` on integers; `in` and
   `not in` against a subquery, for one column or a tuple
-  (`(a, b) in (select ...)`); `exists`; and `pred all (...)`,
-  `pred any (...)`. NULLs follow SQL's three-valued logic.
+  (`(a, b) in (select ...)`), each value of the type of its column
+  (booleans included); `exists`; and `pred all (...)`, `pred any (...)`,
+  with `pred` as above. A `null` literal fits any of these, and makes the
+  comparison UNKNOWN, as in SQL. NULLs follow SQL's three-valued logic.
+* **`union`, `intersect`, `except`**: between queries whose columns have
+  the same types.
+* With `in` and the set operations, the subquery (for `in`) or both sides
+  must list their columns: not `table t`, and not `select *` (§3 table
+  below).
 * **`group by`** on columns, not on expressions or select-list aliases.
 
 Rejected, with these messages:
@@ -181,12 +191,27 @@ Rejected, with these messages:
 | `(select ...) q`, named without columns | `SQLAlg query is ill formed (case 1)` |
 | the same column twice: `select a, a` | `SQLAlg query is not translatable` |
 | `group by` on an expression or an alias | `SQLAlg query is not translatable` |
-| `+`, `-`, `*` on text or booleans; `sum`, `max`, `avg` on text | `SQLAlg query is not translatable` |
+| `+`, `-`, `*` on text or booleans | `Unsupported: + on text, in a + s. dbcert's arithmetic is on integers only.` |
+| `sum`, `max`, `avg` on text or booleans | `Unsupported: sum of text, in sum(s). ...` |
+| `<`, `<=`, `>`, `>=` on text or booleans, also with `all`/`any` | `Unsupported: < between text and text, in s < 'B'. dbcert orders integers only; ...` |
+| `=`, `<>` on booleans | `Unsupported: = between booleans, in f = true. ...` |
+| `=`, `<>` between different types | `Unsupported: = between integer and text, in a = s. ...` |
+| `like` | `Unsupported: LIKE, in s like 'J%'. ...` |
+| `in` with a value of another type than its column | `Unsupported: (s) IN (...), comparing text with integer. ...` |
+| `union`, `intersect`, `except` with different column types | `Unsupported: UNION between a query whose column 1 is integer and one where it is text.` |
+| `table t` or `select *` on either side of a set operation | `Unsupported: UNION of queries whose columns are qualified by a table, ...` |
+| `in (table t)`, `in (select * ...)` | `Unsupported: (a, b) IN (...) against a subquery whose columns are qualified by a table, ...` |
 | a non-aggregated column without `group by`: `select a, count(*)` | `SQLAlg query is ill formed (case 2)` |
 | `insert` | `Expecting CREATE or SELECT query` |
 
-The last five messages go on to print the query in SQL algebra, which is
-not something a user can act on; naming the construct is Phase 4's job.
+The messages that start with `Unsupported:` come from dbcert's check
+(D41). Each names the construct and the fragment of the query it is in.
+Every query they reject used to compile, and then returned no row or NULLs
+where SQL would compare strings, match a pattern or report a type error;
+the last two returned no row whatever the data, because the front end
+names the columns of the two sides differently (`t.a` against `t_a`).
+The `not translatable` and `ill formed` messages go on to print the query
+in SQL algebra, which is not something a user can act on.
 
 ## 4. Accepted, but not standard SQL
 
@@ -201,22 +226,18 @@ means nothing tells the user.
 | an aggregate without `group by` over no rows: `select count(*) ... where false` | no row | one row: 0 (`count`), NULL (`sum`) | verified semantics | yes |
 | `union` | keeps duplicates, like `union all` | removes duplicates | verified semantics | yes |
 | `intersect`, `except` with NULLs | a NULL never matches a NULL | NULLs match in set operations | verified semantics | yes |
-| `s < 'B'`, and `<=`, `>`, `>=` on strings | always UNKNOWN: no row passes | string order | verified translation: these predicates are defined on integers only (`TnullFN.v`) | yes |
-| `s like 'J%'` | always UNKNOWN | pattern match | verified translation: `like` is not defined (`TnullFN.v`) | yes |
-| `f = true`, `=` or `<>` on booleans | always UNKNOWN | boolean equality | verified translation (`TnullFN.v`) | yes |
-| `a + s`, integer plus text | NULL | a type error | the typing pass takes the type of the first operand | yes |
+| `sum(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `sum` drops the NULLs, then adds what is left (`TnullATN.v`) | yes |
 
 Every query in this table was also run with its NULLs passed in the
 verified encoding (§2) instead of `{ $right: null }`, with the same
 results, so none of these is an artefact of the runtime's encoding.
 Grouping by a column that holds NULLs puts them in one group, as in SQL.
 
-The silent rows that come from missing definitions (string order, `like`,
-boolean equality, mixed types) should be rejected at compile time rather
-than return UNKNOWN or NULL; that is a front-end check, for Phase 4. The
-others (`count`, `avg`, empty aggregates, set operations) are what the
-verified semantics says; changing them would mean changing that
-semantics, not the glue.
+Every row is what the verified semantics says; changing it would mean
+changing that semantics, not the glue. The cases where the semantics
+gives no meaning at all (string order, `like`, boolean equality, mixed
+types), which used to be in this table, are now rejected at compile time
+(§3, D41).
 
 ## 5. Practical limits
 

@@ -172,6 +172,13 @@ Everything around it is trusted, not proved:
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, and the JavaScript engine itself.
 
+`src/extraction/sql_check.ml` rejects the queries whose meaning the
+verified semantics leaves undefined, such as `<` on strings or `like`,
+which would otherwise run and return no row (DECISIONS D41). It is not
+part of the trusted base for the results of the queries dbcert runs: it
+can only refuse a query, never change one, so a query that compiles
+reaches the verified translation exactly as the front end produced it.
+
 <!-- ## Packaging -->
 
 <!-- To create a `.tgz` with all the source code for distribution: -->

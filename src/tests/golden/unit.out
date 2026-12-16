@@ -177,19 +177,19 @@ Corresponding JS query generated in: unit_43.js
 ------------------------------------------------------------------------
 SQLCoq query: SELECT _c0.b AS _c0_b FROM (TABLE table1) _c0(a, b, c) WHERE _c0.a, _c0.b, _c0.c IN (TABLE table0)
 
-Corresponding JS query generated in: unit_44.js
+Unsupported: (a, b, c) IN (...) against a subquery whose columns are qualified by a table, as with TABLE t or SELECT *: the front end names the columns differently (table0_a, table0_b, table0_c against table0.a, table0.b, table0.c), and no row would match. List the subquery's columns instead: (a, b) in (select a, b from u).
 ------------------------------------------------------------------------
 SQLCoq query: (SELECT * FROM (TABLE table1) _c0(a, b, c) WHERE TRUE) UNION (SELECT _c1.a AS _c0_a, _c1.b AS _c0_b, _c1.c AS _c0_c FROM (TABLE table0) _c1(a, b, c) WHERE TRUE)
 
-Corresponding JS query generated in: unit_45.js
+Unsupported: UNION of queries whose columns are qualified by a table, as with TABLE t or SELECT *: the front end names the two sides' columns differently (_c0.a, _c0.b, _c0.c against _c0_a, _c0_b, _c0_c), and the result would be wrong. List the columns instead: select a, b from t union select a, b from u.
 ------------------------------------------------------------------------
 SQLCoq query: (SELECT * FROM (TABLE table1) _c0(a, b, c) WHERE TRUE) INTERSECT (SELECT _c1.a AS _c0_a, _c1.b AS _c0_b, _c1.c AS _c0_c FROM (TABLE table0) _c1(a, b, c) WHERE TRUE)
 
-Corresponding JS query generated in: unit_46.js
+Unsupported: INTERSECT of queries whose columns are qualified by a table, as with TABLE t or SELECT *: the front end names the two sides' columns differently (_c0.a, _c0.b, _c0.c against _c0_a, _c0_b, _c0_c), and the result would be wrong. List the columns instead: select a, b from t intersect select a, b from u.
 ------------------------------------------------------------------------
 SQLCoq query: (SELECT * FROM (TABLE table1) _c0(a, b, c) WHERE TRUE) EXCEPT (SELECT _c1.a AS _c0_a, _c1.b AS _c0_b, _c1.c AS _c0_c FROM (TABLE table0) _c1(a, b, c) WHERE TRUE)
 
-Corresponding JS query generated in: unit_47.js
+Unsupported: EXCEPT of queries whose columns are qualified by a table, as with TABLE t or SELECT *: the front end names the two sides' columns differently (_c0.a, _c0.b, _c0.c against _c0_a, _c0_b, _c0_c), and the result would be wrong. List the columns instead: select a, b from t except select a, b from u.
 ------------------------------------------------------------------------
 SQLCoq query: SELECT * FROM (TABLE table1) _c0(a, b, c) WHERE TRUE
 

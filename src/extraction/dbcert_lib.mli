@@ -18,8 +18,10 @@
     The verified part of the pipeline is
     [Sql_query_to_js.sql_query_to_js], extracted from
     [theories/ToEJson.v].  Everything this module adds around it — the
-    parser, the typing pass [ToCoq], the marshalling in [sql_compiler.ml]
-    and the error reporting below — is unverified glue. *)
+    parser, the typing pass [ToCoq], the check in [sql_check.ml] that
+    rejects what the verified semantics leaves undefined, the marshalling
+    in [sql_compiler.ml] and the error reporting below — is unverified
+    glue. *)
 
 (** {1 Errors} *)
 
@@ -34,6 +36,10 @@ type error =
       (** a statement that is neither CREATE TABLE nor a query *)
   | Unsupported_query of string
       (** the typing pass rejected the query, with its explanation *)
+  | Unsupported_construct of string
+      (** the query uses an operator on argument types the verified
+          translation leaves undefined (it would be UNKNOWN or NULL), and
+          {!Sql_check} rejected it, with an explanation naming it *)
   | No_query
       (** {!compile_sql} was given SQL text containing no query *)
   | Multiple_queries of int

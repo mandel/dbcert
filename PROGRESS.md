@@ -75,10 +75,35 @@ Found on the way, not fixed (open items below): generated code grows
 exponentially with expression size, in both builds (D36); the native
 command line crashes on an integer literal beyond 2^62−1 (D35).
 
-## Phase 3 — Runtime and execution: in review
+## Phase 4 — Library API: in progress
 
-Four stacked pull requests into `next`, to merge in order:
-mandel/dbcert#3, #4, #5, #6.
+Pull requests into `next`, one per step.
+
+| Step | Status | Notes |
+|---|---|---|
+| Reject at compile time what the verified semantics leaves undefined, naming the construct | **PR** | `src/extraction/sql_check.ml` (D41). String order, `like`, boolean `=`, mixed types, arithmetic and aggregates on non-integers. Also found and rejected: set operations and `in` over `table t` / `select *` returned no row, whatever the data. |
+| Result column names and the schema from the compiler | to do | Fixes the `_` mangling (D37). |
+| The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | to do | Rows checked against the schema; NULLs in the verified encoding. |
+| Error messages for the remaining cases | to do | "No query to compile" for a missing `;`; the SQL-algebra dumps. |
+
+### Phase 4 numbers
+
+| Measurement | Value |
+|---|---|
+| Runtime checks (`test_queryExec.js`) | 25 of 25 |
+| Native unit tests | 85 of 85: 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed |
+| Golden cases | 8 of 8; `unit.out` changes for those 4 queries only |
+| JavaScript build vs golden files | 85 of 85 |
+| Interface checks (`test_dbcert_js.js`) | 16 of 16 |
+| Data-model checks (`test_data_model.js`) | 66 of 66 |
+| `.v` files touched | 0 |
+| `Admitted` / `admit.` | 0 / 0 |
+
+## Phase 3 — Runtime and execution: done
+
+Merged into `next` through mandel/dbcert#3, #4 and #6. #5 was merged
+into its stacked base after #4 had gone in, so its commit reached `next`
+through #6.
 
 | Step | Status | Notes |
 |---|---|---|
@@ -233,11 +258,15 @@ that environment begins at step 3.
 * **For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): report
   result column names from the compiler, since the runtime mangles names
   containing `_`; pass input NULLs in the verified, typed encoding;
-  validate rows against the schema (integers as `{ $nat: n }`); reject at
-  compile time the constructs that are silently UNKNOWN or NULL (string
-  order, `like`, boolean equality, integer plus text); and replace the
-  "not translatable" and "ill formed" messages, which print SQL algebra,
-  with ones naming the construct.
+  validate rows against the schema (integers as `{ $nat: n }`); and
+  replace the "not translatable" and "ill formed" messages, which print
+  SQL algebra, with ones naming the construct. (Rejecting the silent
+  constructs: D41.)
+* **Upstream candidate (SQLToNRACert front end)**: `ToCoq` names the
+  columns of the right-hand side of a set operation, and the values left
+  of `in`, with `string_of_attribute_name` (`t_a`), where the qualified
+  columns of the other side reach the compiler as `t.a`. dbcert now
+  rejects those queries (D41); fixing `toCoq.ml` would make them work.
 * The opam files of all four repositories are written but not exercised
   with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the

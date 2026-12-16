@@ -1345,3 +1345,63 @@ Found on the way:
 
 Phase 3 touches no `.v` file in any repository. 0 `Admitted` and 0
 `admit.` in dbcert, unchanged.
+
+### D41. Rejecting what the verified semantics leaves undefined (Phase 4)
+
+**Problem.** The verified translation gives every SQLCoq query a meaning,
+but for some operators on some argument types that meaning is a
+placeholder:
+- `predicate_to_nraenv_bin` (`jsql/formula/TnullFN.v`) ends with cases
+  returning UNKNOWN (`dright dunit`). These cover `<`, `<=`, `>`, `>=` on
+  anything but integers; `=` and `<>` on booleans or on two different
+  types; and every predicate it does not know, `like` included.
+- Integer arithmetic and `sum`/`avg`/`max` (`jsql/term/TnullFTN.v`,
+  `TnullATN.v`) return NULL or 0 on other types.
+
+Such a query compiled and ran, and returned no row or NULLs: DATA-MODEL
+§4 as of Phase 3. The brief asks for unsupported SQL to fail loudly.
+
+**Decision.** `src/extraction/sql_check.ml` checks the SQLCoq query that
+`ToCoq.select` produces, where every column has its type, before the
+marshalling. It types each term, with the `null` literal fitting any
+type, and rejects with `Dbcert_lib.Unsupported_construct`. The message
+names the operator, the types and the fragment of the query:
+
+    Unsupported: < between text and text, in s < 'B'. dbcert orders
+    integers only; the verified semantics makes this comparison UNKNOWN,
+    so no row would pass.
+
+What it accepts is exactly what the verified definitions give a meaning
+to, plus comparisons with the `null` literal, which are UNKNOWN in SQL as
+well. `IN` on booleans is accepted, because it compares values directly
+rather than through `=`, and it gives SQL's answer.
+
+**Why in dbcert, not in the front end.** The check is about what *this*
+verified translation defines, so it belongs next to the call to it. It
+can only reject, never rewrite. Every query dbcert compiles still reaches
+`sql_query_to_js` exactly as `ToCoq` produced it, so the check adds
+nothing to the trusted base for the results of the queries that run.
+What it adds to the trust is only that it is not too lax.
+
+**Found on the way, and rejected too.** Two shapes returned no row
+whatever the data, checked on `next` before this change:
+- `(select * from table1) union (table table0)` with rows in both;
+- `(a, b, c) in (table table0)`.
+
+`ToCoq` renames the right-hand side of a set operation, and the values
+on the left of `in`, with `ToCoq.string_of_attribute_name`, which joins a
+table and a column with `_`. The marshalling
+(`typed_attribute_name_to_extracted`) joins the other side's qualified
+columns with `.`. So the two sides have different attributes (`t.a`
+against `t_a`) and no tuple ever matches. Listed columns (`select a, b
+from t`) are unqualified and unaffected.
+
+Queries 44 to 47 of `tests/unit.sql` have these shapes. They had golden
+JavaScript but no database, so nothing ever ran them. They are now
+expected rejections, and their golden files are removed. Fixing `ToCoq`
+in SQLToNRACert would make them work; that is an upstream candidate
+(PROGRESS).
+
+**Also documented.** `sum` over a group where every value is NULL gives
+0, not NULL (`TnullATN.v` drops the NULLs and adds what is left): a new
+row in DATA-MODEL §4.
