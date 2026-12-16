@@ -11,11 +11,13 @@ Each patch is against the upstream commit named in its header.
 | `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; on the `next` branch (formerly `rocq9-port`) of the mirror; [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1) closed unmerged, so `main` stays as upstream |
 | `qcert-js-runtime-lib.patch` | Q*cert (fork `mandel/qcert`) | `next` (then `qcert-master-e112de6d`) @ 27555a6 | merged as [mandel/qcert#2](https://github.com/mandel/qcert/pull/2) (2026-12-14): installs the JavaScript runtime as `coq-qcert.runtime.javascript` |
 | `qcert-opam-rocq9.patch` | Q*cert (fork `mandel/qcert`) | `next` (then `qcert-master-e112de6d`) @ 27555a6 | merged as [mandel/qcert#3](https://github.com/mandel/qcert/pull/3) (2026-12-14): `coq-qcert.opam` for Rocq 9 |
+| `sqltonracert-frontend-lib.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ 813165f | on `next` as fb6ff71 (2026-12-16): builds the nine Rocq-free front-end modules as the findlib package `plugins_datacert.frontend` (module `Sql_frontend`), in bytecode and native code, beside the unchanged plugin (DECISIONS D3, D33) |
 
 The first three apply in that order: SQLFormalSemantics needs the ported
 Q*cert, and SQLToNRACert needs both. The two smaller Q*cert patches are
 independent of each other; dbcert's plain `make` needs the first of them
-(DECISIONS D30).
+(DECISIONS D30). dbcert links the SQL front end from the last patch, which
+applies on top of the SQLToNRACert port (D33).
 
 ## The statement guard
 

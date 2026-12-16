@@ -885,7 +885,8 @@ in commit "Port dbcert to Rocq 9.0 and Q*cert master".
 * **Linking.** Q*cert, the SQLToNRACert plugin and Rocq's own libraries
   are all findlib packages now, so the Makefile links them by package
   name. This also resolves D23's include path. `-thread` is needed for
-  Rocq's libraries.
+  Rocq's libraries. (Since Phase 2 dbcert links no Rocq library and drops
+  `-thread`, D33.)
 
 ### D26. New extraction realizers, which enlarge the trusted base
 
@@ -895,8 +896,8 @@ that replaces a constant. The port adds four, each in
 
 | Constant | Realizer | Why |
 |---|---|---|
-| `PrimInt63.*` (`land`, `lsr`, `eqb`, …) | Rocq's own `ExtrOCamlInt63` | Corelib's `Z.frexp` brings primitive integers into the extracted code. Unrealized, extraction emits top-level `failwith` stubs that raise when the module *loads*, so the binary would not start. |
-| `PrimFloat.frshiftexp` | kernel `Float64.frshiftexp` via `of_float` / `to_float` | Same reason. Floats extract to native `float`, hence the conversions. |
+| `PrimInt63.*` (`land`, `lsr`, `eqb`, …) | Rocq's own `ExtrOCamlInt63` (**replaced in Phase 2, D34**) | Corelib's `Z.frexp` brings primitive integers into the extracted code. Unrealized, extraction emits top-level `failwith` stubs that raise when the module *loads*, so the binary would not start. |
+| `PrimFloat.frshiftexp` | kernel `Float64.frshiftexp` via `of_float` / `to_float` (**replaced in Phase 2, D34**) | Same reason. Floats extract to native `float`, hence the conversions. |
 | `Digits.Z_to_string10` | `string_of_int` | Master prints integer constants as BigInt literals through it. The Coq definition goes through `nat_to_digits` and `Nat.divmod`, which are linear in the value, so `SELECT ... = 4611686018427387903` never finished (found with a gdb backtrace). Q*cert already realizes `nat_to_string10` the same way. Both produce `"0"`, the digits, or `"-"` and the digits. |
 | `ImpEJsontoWasmAst.imp_ejson_to_wasm_ast` | `failwith "dbcert: the WebAssembly back end is not supported"` | Q*cert's realizer works on `Qcert_lib`'s own extracted types, which are not this extraction's types. dbcert never takes the Wasm branch, so it fails loudly instead of bridging the types unsafely (Phase 4's rule). |
 
@@ -1033,3 +1034,159 @@ they were stale.
 
 As decided in D29, the `queryExec.js` fix from D27 goes in a separate,
 small PR off `main`, so the port PR stays about the port.
+
+### D33. dbcert links the SQL front end without Rocq (Phase 2)
+
+D3's plan, carried out. SQLToNRACert's `next` branch (fb6ff71,
+`upstream/sqltonracert-frontend-lib.patch`) now also builds its nine
+Rocq-free front-end modules (`Basics`, `Utils`, `Sqlcontext`,
+`Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`,
+`Sqlparser`) as the packed module `Sql_frontend`, installed in bytecode
+and native code as the findlib package `plugins_datacert.frontend`. Their
+dependencies were re-checked with `ocamldep` after the port: the OCaml
+standard library only. The plugin still packs the same sources and is
+unchanged, and no `.v` file is touched. The user chose this over D3's
+fallback, dbcert compiling the files from a SQLToNRACert checkout
+(2026-12-16).
+
+dbcert's Makefile links `plugins_datacert.frontend` with
+`-open Sql_frontend` instead of the plugin, and with D34 it links no Rocq
+library at all, so `-thread` goes too. The native binary is 10 MB (it was
+24 MB in Phase 0, with Coq 8.11's libraries linked in). `make test` is unchanged: 85 of 85 unit checks, 8 of 8 golden
+cases.
+
+### D34. `Z.frexp` is realized directly; no primitive integer is extracted
+
+D26 realized the primitive integers with `ExtrOCamlInt63` and
+`frshiftexp` with the kernel's `Float64`. Both name modules of the Rocq
+kernel, which cannot go into a js_of_ocaml build:
+
+* the kernel library needs OCaml threads, which js_of_ocaml 5.6 does not
+  provide (`caml_thread_initialize` fails at load time);
+* its `Uint63` is chosen when Rocq is built, by the host's word size. The
+  63-bit version, built for a 64-bit host, is what is installed, and under
+  js_of_ocaml, where OCaml `int` has 32 bits, its constants are truncated:
+  js_of_ocaml printed 14 "integer overflow ... the generated code might
+  be incorrect" warnings, and none once the kernel was left out.
+
+The only route to those constants is Corelib's `FloatOps.Z.frexp`, which
+nothing in the extracted code calls; it is extracted unused. Rocq's
+extraction prints primitive-integer literals as `Uint63.of_int (n)`
+whatever the directives say, so remapping the `Uint63` operations alone
+would still have named the module. Three options went to the user:
+dbcert-owned `Uint63`/`Float64` modules for both builds, the same for the
+JavaScript build only, or new extraction directives. **The user chose the
+directives (2026-12-16).** `SQLJSExtraction.v` now realizes `Z.frexp`
+itself, replacing `Require ExtrOCamlInt63` and the `frshiftexp` realizer:
+
+| Constant | Realizer | Why |
+|---|---|---|
+| `FloatOps.Z.frexp` | `classify_float`: zeros, infinities and NaN give `(f, -2101)`; normal and subnormal floats give OCaml's `frexp f` | Rocq defines it as `(m, to_Z se - shift)` where `(m, se) = frshiftexp f`, `shift = 2101`, and the kernel's `frshiftexp` returns `(f, 0)` on zeros, infinities and NaN and otherwise `frexp` with the exponent shifted by 2101. |
+
+The extracted `sql_query_to_js.ml` now mentions neither `Uint63` nor
+`Float64` nor `frshiftexp`, contains no `AXIOM TO BE REALIZED`, and
+otherwise differs only by a variable renamed back from `lsr1` to `lsr0`.
+This is still a trusted realizer, one constant instead of about thirty,
+and it is not on any path the compiler takes. Only an extraction
+directive changed: no statement or proof, and still 0 `Admitted`/`admit.`
+in dbcert's theories.
+
+### D35. The js_of_ocaml build (Phase 2)
+
+`make -C src js` builds `src/dbcert.js`: the library objects compiled to
+bytecode, linked with `extraction/dbcertJS.ml`, then js_of_ocaml.
+`dbcertJS.ml` was a stale entry point from the original import, already
+listed as dead in ARCHITECTURE.md, and is rewritten. It exports
+`compileSQL(sql)`, returning `{ ok }` or `{ error }`, and `runtime`.
+`compileSQL` never throws: a non-string argument, an OCaml exception and
+`Stack_overflow` each become an `error`.
+
+**Identity with the native build.** `make -C src test-js` compiles
+`tests/test_compile_sql.ml` itself with js_of_ocaml and runs it under
+Node.js 22: **85 of 85 checks, so every query of the golden corpus gives
+byte-identical JavaScript**, and the expected errors are the same.
+`tests/test_dbcert_js.js` adds 11 checks of the interface: golden output,
+running a compiled query through `queryExec` to the golden result,
+non-ASCII literals, and the error cases. js_of_ocaml prints no warning,
+and no primitive is missing: `bigstringaf`, which `uri` pulls in, ships
+its own JavaScript primitives, passed on the command line.
+
+**Size.** The 80 000 lines of extracted OCaml become:
+
+| js_of_ocaml | Size | gzip -9 |
+|---|---|---|
+| `--opt 1` | 1 144 809 B | 220 528 B |
+| `--opt 2` | 1 144 718 B | 220 484 B |
+| `--opt 3` (used) | 1 122 255 B | 213 852 B |
+
+Dead-code elimination is on by default, which is why the bundle is much
+smaller than Q*cert's whole library (2.1 MB for `qcert_lib.cma` on its
+own). The Q*cert runtime string accounts for 23 KB of it.
+
+**Integers.** OCaml's `int` has 32 bits under js_of_ocaml, against 63
+natively, and `nat`/`Z` extract to `int` (D2). So the JavaScript build
+refuses integer literals above 2^31−1 = 2 147 483 647, where the native
+build accepts up to 2^62−1. This is a refusal, not a wraparound: the
+front end's `int_of_string` fails and `compileSQL` returns an error, which
+the max_int test pins (D9). The message is currently just
+`int_of_string`; naming the construct is Phase 4's job. Separately, the
+**native command line** dies with an uncaught `Failure("int_of_string")`
+on a literal beyond 2^62−1, although `compile_sql` reports it cleanly:
+`compile_all`'s path in `dbcert.ml` lets the exception out. This predates
+Phase 2 and is left for Phase 4.
+
+**Stack.** Nested subqueries compile at depth 200 under Node's default
+stack (984 KB); at `--stack-size=400` depth 200 overflows, and the
+overflow comes back as an `error`, not a crash. Where the limit falls
+depends on how warm the JIT is, so it is not a fixed number. Browsers'
+stacks are of the same order as Node's.
+
+**wasm_of_ocaml, on paper.** It ships with js_of_ocaml 6.0 and later and
+needs OCaml ≥ 4.14 and Binaryen. None is packaged for Ubuntu here and
+there is no opam (D1), so it was not built. Its expected trade-off: faster
+code, at the price of a larger download (it embeds a WebAssembly copy of
+the OCaml runtime, and the output is a `.wasm` plus a JavaScript loader),
+WebAssembly GC support in the engine (Node 22, current Chrome and Firefox,
+Safari 18.2 and later), and an asynchronous load. It would also give
+63-bit native integers, removing the 2^31 limit above. Speed is not
+dbcert's bottleneck (see D36), so js_of_ocaml stays the default; this is
+worth measuring once opam is available.
+
+### D36. The generated code grows exponentially with expression size
+
+Found while stress-testing the JavaScript build; **it is the compiler's,
+not js_of_ocaml's**, and the native build behaves the same. Size of the
+JavaScript `dbcert` produces for `SELECT a + a + … + a AS s FROM t` with
+n terms:
+
+| n | 2 | 4 | 6 | 8 | 10 | 12 | 14 |
+|---|---|---|---|---|---|---|---|
+| output | 17 KB | 105 KB | 558 KB | 2.8 MB | 13 MB | 61 MB | none |
+| native time | 10 ms | 30 ms | 97 ms | 0.4 s | 2.5 s | 17 s | — |
+
+Each term multiplies the output by about 2.2. Under a 3 GB memory limit,
+n = 14 dies with `Stack_overflow`; without one, n = 50 was killed for lack
+of memory, in both builds. A `WHERE` with five conditions joined by `AND`
+gives 6.5 MB, and ten die with `Stack_overflow` under the same limit.
+`-optim` does not help (14.6 MB at n = 10). Nested subqueries and
+`UNION`s grow far more slowly: 100 levels or 50 branches give about 5 MB,
+and both builds then take about as long (0.7 s for js_of_ocaml, 1.8 s
+natively, including writing the files).
+
+This is not a regression of the port, as far as the golden files can
+tell: every query in them gives somewhat smaller output on Rocq 9 than it
+did on Coq 8.11 (the largest, `nested_queries_nested_6.js`, went from
+417 KB to 387 KB). The stress queries themselves were not run on Coq 8.11,
+whose build is not in this container. The likely cause is a translation
+step that duplicates a sub-expression where it could bind it once (NULL
+handling of each operand is the usual suspect); finding it means reading
+the verified translation, so it is an open item, not a Phase 2 fix. It
+bounds what the library can accept in practice, and DATA-MODEL.md
+(Phase 3) should say so.
+
+### D-A5. Proof-obligation audit after Phase 2
+
+0 `Admitted` and 0 `admit.` in dbcert's `.v` files, unchanged. The only
+`.v` change is an extraction directive in `SQLJSExtraction.v` (D34); no
+statement or proof changed. SQLToNRACert's change (D33) touches no `.v`
+file.

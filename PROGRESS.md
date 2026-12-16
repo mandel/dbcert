@@ -43,10 +43,37 @@
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` introduced | 0 / 0 |
 
-## Phase 2 — deferred: port to current Rocq first
+## Phase 2 — js_of_ocaml build: done
 
-The user reversed the toolchain decision on 2026-09-21 (DECISIONS D10).
-The js_of_ocaml work waits until the chain builds on current Rocq.
+Deferred on 2026-09-21 until the chain built on current Rocq (DECISIONS
+D10), then done on 2026-12-16.
+
+| Step | Status | Notes |
+|---|---|---|
+| Link no Rocq library | **done** | The SQL front end comes from the new findlib package `plugins_datacert.frontend` on SQLToNRACert `next` (fb6ff71, DECISIONS D33), and `Z.frexp` gets its own extraction realizer instead of the Rocq kernel's `Uint63`/`Float64` (D34, the user's choice). |
+| `compileSQL` exported with `Js.export` | **done** | `src/extraction/dbcertJS.ml`, `make -C src js` → `src/dbcert.js`. Returns `{ ok }` or `{ error }`, never throws (D35). |
+| Byte-identical to the native build on every golden test | **done** | `make -C src test-js` runs `test_compile_sql` compiled to JavaScript: 85 of 85. Plus 11 interface checks in `tests/test_dbcert_js.js`. |
+| Unix/Str, Zarith, missing primitives | **done** | No Zarith on the path (D2). js_of_ocaml reports no warning and no missing primitive; `bigstringaf`'s own JavaScript primitives are passed in. |
+| Deep recursion | **measured** | 200 nested subqueries under Node's default stack; overflow is returned as an `error` (D35). |
+| Bundle size, `--opt 3`, dead-code elimination | **done** | 1.12 MB, 214 KB gzipped (D35). |
+| wasm_of_ocaml | **on paper** | Not installable here (no opam, no Binaryen); trade-off in D35. |
+
+### Phase 2 numbers
+
+| Measurement | Value |
+|---|---|
+| `dbcert.js` (`--opt 3`) | 1 122 255 B, 213 852 B gzipped |
+| JavaScript build vs golden files | 85 of 85 checks, byte-identical |
+| Interface checks (`test_dbcert_js.js`) | 11 of 11 |
+| Native build (`make test`) | 85 of 85 checks, 8 of 8 golden cases |
+| Native binary | 10 MB, no Rocq library linked |
+| Largest integer literal | 2^31−1 in JavaScript, 2^62−1 natively (D35) |
+| `.v` files touched | 1 (`SQLJSExtraction.v`, an extraction directive) |
+| `Admitted` / `admit.` | 0 / 0 |
+
+Found on the way, not fixed (open items below): generated code grows
+exponentially with expression size, in both builds (D36); the native
+command line crashes on an integer literal beyond 2^62−1 (D35).
 
 ## Port to Rocq 9.0 — done
 
@@ -117,9 +144,13 @@ this left off:
 7. `mandel/sqltonracert` branch `next`, then `make -C src` and
    `make -C src install` (162 s from clean; remove any older
    `plugins_datacert` findlib install first, D23).
+   This also installs `plugins_datacert.frontend`, which dbcert links
+   (D33).
 8. dbcert, `mandel/dbcert` branch `next`: `make -C src`, then
    `make -C src test`. With a Q*cert that lacks the JavaScript runtime
    library, use `make -C src QCERT=<the Q*cert source tree>` (D30).
+   For the JavaScript build, `apt-get install js-of-ocaml`, then
+   `make -C src js` and `make -C src test-js` (D35).
 
 The `upstream/*.patch` files record the same changes against the
 original upstream commits, for proposing them upstream; with the `next`
@@ -162,6 +193,17 @@ that environment begins at step 3.
   the four extraction realizers are approved; README and opam now pin the
   `mandel` forks (D31); the JavaScript runtime is upstreamed as a Q*cert
   library (D30); the `queryExec.js` NULL bug gets its own PR (D32).
+* **Generated code grows exponentially with expression size** (D36):
+  `a + a + … + a` with 10 terms gives 13 MB of JavaScript, a `WHERE` with
+  five `AND`ed conditions 6.5 MB, in both builds. It looks like a
+  duplicated sub-expression in the verified translation, so fixing it
+  means changing the core; it needs your call before anyone starts.
+* The native command line dies with an uncaught exception on an integer
+  literal beyond 2^62−1, and the JavaScript build reports a literal beyond
+  2^31−1 only as `int_of_string` (D35). Both belong to Phase 4's
+  "fail loudly, naming the construct".
+* The `dbcert-rocq9` environment's setup script does not install
+  js_of_ocaml yet (`apt-get install js-of-ocaml`).
 * The opam files of all four repositories are written but not exercised
   with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the

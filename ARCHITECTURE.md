@@ -237,9 +237,11 @@ library and compares it with the golden files the command line interface
 produced, which keeps the two from drifting apart. `make test` runs it and
 then `src/tests/run-golden.sh`.
 
-Other files in `src/extraction/`: `dbcertJS.ml` and `example.ml` are stale
-(they reference a `Compiler` module and an older `sql_query_to_js` signature
-and are not in `MLFILES`); they date from the initial import.
+`src/extraction/dbcertJS.ml` is the entry point of the js_of_ocaml build
+(Phase 2, DECISIONS D35): it exports `compileSQL` and `runtime`. It
+replaces a stale file of the same name from the initial import.
+`example.ml` is still stale (it references a `Compiler` module and an older
+`sql_query_to_js` signature and is not in `MLFILES`).
 
 ### (f) Runtime and runner (dbcert, hand-written JavaScript)
 
@@ -272,9 +274,9 @@ the verified code):
 | `src/extraction/sql_query_to_js.ml{,i}` (generated) | extracted from `ToEJson.v` + SQLFS + SQLToNRACert + Q*cert | proofs cover SQLCoq→ImpEJson (no optimisation) |
 | `qcert_lib` (`qcert/_build/.../qcert_lib.cmxa`): `core.ml` | extracted from Q*cert | partially (see qcert's `CompCorrectness.v`) |
 | `qcert_lib`: `compiler/lib/*.ml`, `compiler/extraction/{util,logger,sexp,...}.ml`, `js_runtime.ml` | hand-written | no |
-| `plugins_datacert.cmxa`: `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq` | hand-written OCaml in SQLToNRACert, no Coq API | no |
+| `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
-| `src/extraction/sql_compiler.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml` | hand-written (dbcert) | no |
+| `src/extraction/sql_compiler.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
 | `src/runtime/queryExec.js`, `src/dbcertRun.js` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
@@ -285,21 +287,26 @@ the verified code):
 2. `make -f Makefile.coq` compiles `ToEJson.v` against installed
    `Qcert`, `SQLFS`, `SQLToNRACert`, `JsAst` and runs the extraction, producing
    `extraction/sql_query_to_js.ml{,i}`.
-3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str` compiles
-   `sql_query_to_js.ml`, `sql_compiler.ml`, `dbcert_lib.ml`, `dbcert.ml` against
-   `qcert_lib` (`-I +../coq-qcert -open Qcert_lib`) and `plugins_datacert`
-   (`-I +../coq/user-contrib/SQLToNRACert/plugins -open Plugins_datacert`).
-4. Link: `qcert_lib.cmxa` + Coq's `threads, dynlink, clib, config, lib,
-   gramlib, kernel, library, engine, pretyping, interp, proofs, parsing,
-   tactics, toplevel, printing, vernac, stm` + `plugins_datacert.cmxa`
-   + `-cclib -lunix` → native executable `dbcert`.
+3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str,coq-qcert,...`
+   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `js_runtime.ml`,
+   `dbcert_lib.ml`, `dbcert.ml` with `-open Qcert_lib` and
+   `-open Sql_frontend`.
+4. Link: `qcert_lib`, `coq-qcert.runtime.javascript` and
+   `plugins_datacert.frontend` by findlib package name, and no Rocq library
+   (since Phase 2, D33 and D34) → native executable `dbcert`.
 5. `make install` copies `dbcert` next to `ocamlopt` in the opam switch.
 6. `make test` builds `test_compile_sql` from the same objects minus
    `dbcert.cmx`, runs it, then runs `tests/run-golden.sh`.
+7. `make js` compiles the same sources to bytecode, links them with
+   `dbcertJS.ml` and runs js_of_ocaml → `dbcert.js`. `make test-js` does the
+   same with `test_compile_sql.ml` and runs it under Node.js, then
+   `tests/test_dbcert_js.js`.
 
-Dependencies that matter for a JavaScript build: `str`, `unix` (through Coq
-libs and `java_service.ml` in qcert), `calendar`, `uri`, and the whole of
-Coq's OCaml libraries through the plugin.
+Dependencies of the JavaScript build: `str`, `unix` (through
+`java_service.ml` in qcert, which dbcert does not use), `calendar`, `uri` (and through it
+`bigstringaf`, whose JavaScript primitives are passed to js_of_ocaml).
+Before Phase 2 it also took the whole of Rocq's OCaml libraries through the
+plugin.
 
 ## 4. Test corpus (`src/tests/`)
 

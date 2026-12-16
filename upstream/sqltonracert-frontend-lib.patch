@@ -1,0 +1,101 @@
+From fb6ff710db08364ec5f385eb672bd6475188cc2d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 16 Dec 2026 17:49:49 +0000
+Subject: [PATCH] Build the SQL front end as a plain OCaml library
+
+Nine of the plugin's modules (Basics, Utils, Sqlcontext, Coq_sql_algebra,
+Sql_ast, Sql_parser, Sql_lexer, ToCoq, Sqlparser) depend on the OCaml
+standard library only.  A program that just compiles SQL, like dbcert,
+had to link the whole plugin to reach them, and with it the Rocq runtime,
+which also rules out bytecode and js_of_ocaml builds.
+
+Makefile.local now also compiles those nine sources, in a directory of
+their own, into the packed module Sql_frontend, and installs it in
+bytecode and native code as the findlib package
+plugins_datacert.frontend.  The plugin is unchanged: it still packs the
+same sources, and no .v file is touched.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01MK9e3VGJyteHa5eRu2ZhPg
+---
+ .gitignore                        |  1 +
+ src/Makefile.local                | 41 +++++++++++++++++++++++++++++++
+ src/plugins/META.plugins_datacert |  7 ++++++
+ 3 files changed, 49 insertions(+)
+
+diff --git a/.gitignore b/.gitignore
+index 5310668..f6787bf 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -11,3 +11,4 @@ src/plugins/sql_parser/sql_lexer.ml
+ src/plugins/sql_parser/sql_parser.ml
+ src/plugins/sql_parser/sql_parser.mli
+ src/plugins/sql_parser/g_sql_parser.ml
++src/plugins/frontend/
+diff --git a/src/Makefile.local b/src/Makefile.local
+index 2c28d29..edb2b68 100644
+--- a/src/Makefile.local
++++ b/src/Makefile.local
+@@ -22,3 +22,44 @@ clean::
+ # findlib, so the .a has to be added to the same findlib package.
+ install-extra::
+ 	$(call findlib_install, plugins/plugins_datacert.a, -add)
++
++# The SQL front end as an ordinary OCaml library, without Rocq.
++#
++# Nine of the plugin's modules (the lexer, the parser, the AST and the
++# translation to SQLCoq, with what they use) depend on the OCaml standard
++# library only.  Programs that just compile SQL, like dbcert, link them
++# from here as the findlib package plugins_datacert.frontend, under the
++# module Sql_frontend.  That keeps the Rocq runtime out of those programs,
++# and makes them buildable in bytecode and with js_of_ocaml.  The plugin
++# itself is unchanged: it still packs the same sources.
++#
++# The sources are compiled in a directory of their own, because the
++# plugin's build compiles them in place with other flags.
++FRONTEND_DIR = plugins/frontend
++FRONTEND_SRC = $(addprefix plugins/common/,basics.ml utils.ml sqlcontext.ml coq_sql_algebra.ml) \
++  $(addprefix plugins/sql_parser/,sql_ast.ml sql_parser.mli sql_parser.ml sql_lexer.ml toCoq.ml sqlparser.ml)
++FRONTEND_ML = $(filter %.ml,$(notdir $(FRONTEND_SRC)))
++FRONTEND_CAMLC = "$(OCAMLFIND)" ocamlc -bin-annot -strict-sequence -for-pack Sql_frontend
++FRONTEND_CAMLOPT = "$(OCAMLFIND)" ocamlopt -bin-annot -strict-sequence -for-pack Sql_frontend
++FRONTEND_FILES = $(addprefix $(FRONTEND_DIR)/,sql_frontend.cma sql_frontend.cmxa sql_frontend.a sql_frontend.cmi sql_frontend.cmx)
++
++$(FRONTEND_FILES) &: $(FRONTEND_SRC)
++	rm -rf $(FRONTEND_DIR) && mkdir -p $(FRONTEND_DIR)
++	cp $(FRONTEND_SRC) $(FRONTEND_DIR)
++	cd $(FRONTEND_DIR) && for f in $(notdir $(FRONTEND_SRC)); do \
++	  $(FRONTEND_CAMLC) -c $$f || exit 1; \
++	  case $$f in *.ml) $(FRONTEND_CAMLOPT) -c $$f || exit 1;; esac; \
++	done
++	cd $(FRONTEND_DIR) && \
++	  "$(OCAMLFIND)" ocamlc -pack -o sql_frontend.cmo $(FRONTEND_ML:.ml=.cmo) && \
++	  "$(OCAMLFIND)" ocamlopt -pack -o sql_frontend.cmx $(FRONTEND_ML:.ml=.cmx) && \
++	  "$(OCAMLFIND)" ocamlc -a -o sql_frontend.cma sql_frontend.cmo && \
++	  "$(OCAMLFIND)" ocamlopt -a -o sql_frontend.cmxa sql_frontend.cmx
++
++post-all:: $(FRONTEND_FILES)
++
++install-extra:: $(FRONTEND_FILES)
++	$(call findlib_install, $(FRONTEND_FILES), -add)
++
++clean::
++	rm -rf $(FRONTEND_DIR)
+diff --git a/src/plugins/META.plugins_datacert b/src/plugins/META.plugins_datacert
+index 2fa7894..6ae51ae 100644
+--- a/src/plugins/META.plugins_datacert
++++ b/src/plugins/META.plugins_datacert
+@@ -8,3 +8,10 @@ package "plugin" (
+   plugin(native) = "plugins_datacert.cmxs"
+ )
+ directory = "."
++
++package "frontend" (
++  directory = "."
++  description = "The SQL lexer, parser and translation to SQLCoq, without Rocq"
++  archive(byte) = "sql_frontend.cma"
++  archive(native) = "sql_frontend.cmxa"
++)
+-- 
+2.43.0
+

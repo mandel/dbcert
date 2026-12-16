@@ -58,6 +58,25 @@ links Q*cert's JavaScript runtime as the findlib library
 library, point the build at its source tree instead:
 `make -C src QCERT=/path/to/qcert`.
 
+### The compiler in JavaScript
+
+With js_of_ocaml (5.6 or later) installed, `make -C src js` also builds
+`src/dbcert.js`, the same compiler as a JavaScript module, with no native
+code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
+text holding one query and the CREATE TABLE statements it is typed
+against, and returns `{ ok: <JavaScript> }` or `{ error: <message> }`, and
+`runtime`, the Q*cert runtime the compiled code calls into:
+
+```
+const { compileSQL } = require('./src/dbcert.js');
+compileSQL('create table t (a int); select a from t;');
+```
+
+`make -C src test-js` checks it against the same golden files as the
+native build, byte for byte. Under js_of_ocaml OCaml integers have 32
+bits, so integer literals above 2147483647 are refused there (DECISIONS
+D35).
+
 ## Examples
 
 To compile SQL to JavaScript:
@@ -72,6 +91,26 @@ To run the compiled JavaScript:
 ```
 node src/dbcertRun.js src/tests/simple/org1.js src/tests/simple/db1.json
 ```
+
+## What is verified, and what is trusted
+
+The verified part of the pipeline is the translation from SQLCoq, the
+abstract syntax of SQL in SQLFormalSemantics, to JavaScript:
+`sql_query_to_js`, extracted from `src/theories/ToEJson.v` through
+SQLToNRACert and Q*cert. Its proofs contain no `Admitted`.
+
+Everything around it is trusted, not proved:
+
+* the Rocq kernel and its extraction to OCaml;
+* the extraction realizers in `src/extraction/SQLJSExtraction.v` and
+  Q*cert's, which replace some Rocq definitions by OCaml code (DECISIONS
+  D2, D26, D34);
+* the SQL front end, which lexes, parses and types SQL text into SQLCoq
+  (SQLToNRACert's `Sql_frontend`), and the marshalling in
+  `src/extraction/sql_compiler.ml`;
+* the OCaml compiler, and js_of_ocaml for `dbcert.js`;
+* Q*cert's JavaScript runtime and `src/runtime/queryExec.js`, which run the
+  generated code, and the JavaScript engine itself.
 
 <!-- ## Packaging -->
 
