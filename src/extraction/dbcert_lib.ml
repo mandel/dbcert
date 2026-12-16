@@ -14,43 +14,42 @@ open Sql_compiler
 
 type error =
   | Lexing_error of string
-  | Syntax_error of int
+  | Syntax_error of { offset : int; message : string }
+  | Incomplete_statement of string
   | Unsupported_statement of string
   | Unsupported_query of string
   | Unsupported_construct of string
   | No_query
   | Multiple_queries of int
-  | Not_weak_well_formed_sqlcoq
-  | Not_translatable_sqlalg of string
-  | Not_well_formed_sqlalg of string
-  | Not_more_well_formed_sqlalg of string
+  | Not_weak_well_formed_sqlcoq of string
+  | Not_translatable_sqlalg of { explanation : string; sqlalg : string }
+  | Not_well_formed_sqlalg of { explanation : string; sqlalg : string }
+  | Not_more_well_formed_sqlalg of { explanation : string; sqlalg : string }
   | Compilation_imp_js_failed
   | Compilation_nra_js_failed
 
-(* The wording is the one dbcert has always printed, so that switching the
-   command line interface over to this module leaves its output
-   unchanged. *)
+(* The messages name the construct at fault in the query as written
+   ([Sql_explain]); the refused SQL algebra query stays in the error, for
+   who wants it, but out of the message. *)
 let string_of_error = function
-  | Lexing_error msg -> "Lexing error: " ^ msg
-  | Syntax_error off ->
-      "At offset " ^ (string_of_int off) ^ ": syntax error."
+  | Lexing_error msg -> msg
+  | Syntax_error { message; _ } -> message
+  | Incomplete_statement msg -> msg
   | Unsupported_statement s -> s
   | Unsupported_query msg -> msg
   | Unsupported_construct msg -> msg
-  | No_query -> "No query to compile"
+  | No_query -> "No query to compile: the text holds none."
   | Multiple_queries n ->
       "Expected a single query, found " ^ (string_of_int n)
-  | Not_weak_well_formed_sqlcoq ->
-      "Compilation failed: SQLCoq query is weak ill formed"
-  | Not_translatable_sqlalg q ->
-      "Compilation failed: SQLAlg query is not translatable:\n\t" ^ q
-  | Not_well_formed_sqlalg q ->
-      "Compilation failed: SQLAlg query is ill formed (case 1):\n\t" ^ q
-  | Not_more_well_formed_sqlalg q ->
-      "Compilation failed: SQLAlg query is ill formed (case 2):\n\t" ^ q
-  | Compilation_imp_js_failed -> "Compilation from Imp to JS failed"
+  | Not_weak_well_formed_sqlcoq explanation
+  | Not_translatable_sqlalg { explanation; _ }
+  | Not_well_formed_sqlalg { explanation; _ }
+  | Not_more_well_formed_sqlalg { explanation; _ } -> explanation
+  | Compilation_imp_js_failed ->
+      "Internal error: the compilation from Imp to JavaScript failed."
   | Compilation_nra_js_failed ->
-      "Compilation failed: NRA to JS did not output JS"
+      "Internal error: the compilation from NRAe to JavaScript produced no \
+       JavaScript."
 
 type debug =
   { sqlalg : string
@@ -124,13 +123,21 @@ let rec written_names : Sql_ast.sql_query -> string option list option = functio
   | Sql_ast.Sql_table _ -> None
   | Sql_ast.Sql_set (_, q1, _) -> written_names q1
 
-let compile_query ~optim ~debug qselect =
+(* The tables declared so far, for the explanations of [Sql_explain]. *)
+let schema_tables t = Hashtbl.find_opt ToCoq.tables t
+
+(* The tables declared by the last call to [compile_all], in order. *)
+let declared : table list ref = ref []
+
+let declared_names () = List.rev_map (fun d -> d.table_name) !declared
+
+let compile_query_unguarded ~optim ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
   let sqlcoq = ToCoq.string_of_sql_query schema qSQLCoq in
+  let columns = List.map column_of_sort (ToCoq.sql_sort schema qSQLCoq) in
   let columns =
-    let columns = List.map column_of_sort (ToCoq.sql_sort schema qSQLCoq) in
     match written_names qselect with
     | Some names when List.length names = List.length columns ->
         List.map2
@@ -150,6 +157,9 @@ let compile_query ~optim ~debug qselect =
                ; nraenv_optimized = string_of_nra qNRAopt }
       | None -> None
   in
+  let explain check =
+    Sql_explain.verified schema_tables (declared_names ()) qselect check ~sqlcoq
+  in
   let javascript =
     match Sql_check.check schema qSQLCoq with
     | Error msg -> Error (Unsupported_construct msg)
@@ -158,77 +168,146 @@ let compile_query ~optim ~debug qselect =
     | Sql_query_to_js.Success q -> Ok q
     | Sql_query_to_js.SuccessUpToImp _ -> Error Compilation_imp_js_failed
     | Sql_query_to_js.Not_weak_well_formed_sqlcoq ->
-        Error Not_weak_well_formed_sqlcoq
+        Error (Not_weak_well_formed_sqlcoq (explain Sql_explain.Weak_well_formed))
     | Sql_query_to_js.Not_translatable_sqlalg qalg ->
-        Error (Not_translatable_sqlalg (string_of_query qalg))
+        Error (Not_translatable_sqlalg
+                 { explanation = explain Sql_explain.Translatable
+                 ; sqlalg = string_of_query qalg })
     | Sql_query_to_js.Not_well_formed_sqlalg qalg ->
-        Error (Not_well_formed_sqlalg (string_of_query qalg))
+        Error (Not_well_formed_sqlalg
+                 { explanation = explain Sql_explain.Well_formed
+                 ; sqlalg = string_of_query qalg })
     | Sql_query_to_js.Not_more_well_formed_sqlalg qalg ->
-        Error (Not_more_well_formed_sqlalg (string_of_query qalg))
+        Error (Not_more_well_formed_sqlalg
+                 { explanation = explain Sql_explain.More_well_formed
+                 ; sqlalg = string_of_query qalg })
     | Sql_query_to_js.Compilation_nra_js_failed ->
         Error Compilation_nra_js_failed
   in
-  { sqlcoq; debug; columns; javascript }
+  Ok { sqlcoq; debug; columns; javascript }
 
-(* Raised for a statement the compiler has no path for, such as INSERT. *)
-exception Unsupported
+(* The typing pass reports some queries it cannot type with [Failure],
+   and others with whatever [List.assoc] or [List.map2] raised; the
+   marshalling's [failwith]s guard invariants the parser ensures. *)
+let compile_query ~optim ~debug qselect =
+  let explain msg =
+    Error (Unsupported_query
+             (Sql_explain.front_end schema_tables (declared_names ()) qselect msg))
+  in
+  try compile_query_unguarded ~optim ~debug qselect with
+  | Failure msg -> explain (Some msg)
+  | Not_found | Invalid_argument _ -> explain None
 
-(* The tables declared by the last call to [compile_all], in order. *)
-let declared : table list ref = ref []
+let insert_error =
+  Unsupported_statement
+    "Unsupported: INSERT. dbcert compiles CREATE TABLE statements and \
+     queries only."
+
+(* Raised by [statements] around an exception of its callback, so that
+   the callback's exceptions are not taken for the lexer's. *)
+exception In_statement of exn
+
+(* [statements text f] parses [text] and calls [f] on each statement in
+   turn, stopping at the first error, its own or [f]'s.  It keeps track
+   of where each token starts, for the positions of lexing and syntax
+   errors, and of whether the text ends inside a statement: the parser
+   reads a statement only once it has seen its [;], and the lexer's end of
+   file in the middle of one would otherwise end the text without a word.
+
+   The lexer is given [text] with a newline after it, the end of a [--]
+   comment and of a string: without it, a comment on the last line, or a
+   string left open on it, makes ocamllex fail with "empty token". *)
+let statements text (f : Sql_ast.sql_line -> (unit, error) result) =
+  let text' = text ^ "\n" in
+  let buf = Lexing.from_string text' in
+  (* where the last two tokens start and end *)
+  let previous = ref None and last_start = ref 0 and last_end = ref 0 in
+  let tokens = ref 0 and statement_start = ref 0 in
+  let lexer b =
+    let t = Sql_lexer.token b in
+    let start = Sql_explain.skip_blanks text' !last_end in
+    if !tokens = 0 then statement_start := start;
+    incr tokens;
+    if !last_end > 0 then previous := Some (!last_start, !last_end);
+    last_start := start;
+    last_end := b.Lexing.lex_curr_pos;
+    t
+  in
+  (* The token the lexer failed on starts after the last one, blanks and
+     comments skipped: for an unexpected character, that is where it is. *)
+  let lexing_error msg =
+    Error (Lexing_error
+             (Sql_explain.lexing_error text
+                ~start:(Sql_explain.skip_blanks text' !last_end) msg))
+  in
+  let rec loop () =
+    tokens := 0;
+    let line = Sql_parser.line lexer buf in
+    match f line with
+    | Ok () -> loop ()
+    | Error e -> Error e
+    | exception e -> raise (In_statement e)
+  in
+  match loop () with
+  | r -> r
+  | exception Sql_lexer.Eof ->
+      if !tokens = 0 then Ok ()
+      else Error (Incomplete_statement
+                    (Sql_explain.incomplete_statement text !statement_start))
+  | exception Sql_lexer.Error msg -> lexing_error msg
+  | exception Failure msg ->
+      (* [f]'s exceptions come wrapped: this is the lexer's, which ocamllex
+         raises with "lexing: empty token" and [int_of_string] with
+         "int_of_string". *)
+      lexing_error msg
+  | exception Sql_parser.Error ->
+      let previous = if !tokens > 1 then !previous else None in
+      Error (Syntax_error
+               { offset = !last_start
+               ; message =
+                   Sql_explain.syntax_error text ~statement:!statement_start
+                     ~previous !last_start !last_end })
+  | exception In_statement e -> raise e
 
 let compile_all ?(optim = false) ?(debug = false) sql =
   reset_schema ();
   declared := [];
-  let buf = Lexing.from_string sql in
   let acc = ref [] in
-  let rec loop () =
-    let line = Sql_parser.line Sql_lexer.token buf in
-    begin match line with
+  let statement = function
     | Sql_ast.SQL_Create (t, (cols, _)) ->
         Hashtbl.add ToCoq.tables t cols;
         declared :=
           { table_name = t
           ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
-          :: !declared
+          :: !declared;
+        Ok ()
     | Sql_ast.SQL_Query qselect ->
-        acc := (compile_query ~optim ~debug qselect) :: !acc
-    | Sql_ast.SQL_Insert _ -> raise Unsupported
-    end;
-    loop ()
+        (match compile_query ~optim ~debug qselect with
+         | Ok q -> acc := q :: !acc; Ok ()
+         | Error e -> Error e)
+    | Sql_ast.SQL_Insert _ -> Error insert_error
   in
-  try loop () with
-  | Sql_lexer.Eof -> Ok (List.rev !acc)
-  | Unsupported -> Error (Unsupported_statement "Expecting CREATE or SELECT query")
-  | Sql_lexer.Error msg -> Error (Lexing_error msg)
-  | Sql_parser.Error -> Error (Syntax_error (Lexing.lexeme_start buf))
-  | Failure msg -> Error (Unsupported_query msg)
-
-exception Declared_twice of string
+  match statements sql statement with
+  | Ok () -> Ok (List.rev !acc)
+  | Error e -> Error e
 
 let declarations sql =
-  let buf = Lexing.from_string sql in
   let tables = ref [] and queries = ref 0 in
-  let rec loop () =
-    begin match Sql_parser.line Sql_lexer.token buf with
+  let statement = function
     | Sql_ast.SQL_Create (t, _) when List.exists (fun d -> d.table_name = t) !tables ->
-        raise (Declared_twice t)
+        Error (Unsupported_statement ("Table " ^ t ^ " is declared twice."))
     | Sql_ast.SQL_Create (t, (cols, _)) ->
         tables :=
           { table_name = t
           ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
-          :: !tables
-    | Sql_ast.SQL_Query _ -> incr queries
-    | Sql_ast.SQL_Insert _ -> raise Unsupported
-    end;
-    loop ()
+          :: !tables;
+        Ok ()
+    | Sql_ast.SQL_Query _ -> incr queries; Ok ()
+    | Sql_ast.SQL_Insert _ -> Error insert_error
   in
-  try loop () with
-  | Sql_lexer.Eof -> Ok (List.rev !tables, !queries)
-  | Declared_twice t -> Error (Unsupported_statement ("Table " ^ t ^ " is declared twice"))
-  | Unsupported -> Error (Unsupported_statement "Expecting CREATE or SELECT query")
-  | Sql_lexer.Error msg -> Error (Lexing_error msg)
-  | Sql_parser.Error -> Error (Syntax_error (Lexing.lexeme_start buf))
-  | Failure msg -> Error (Unsupported_query msg)
+  match statements sql statement with
+  | Ok () -> Ok (List.rev !tables, !queries)
+  | Error e -> Error e
 
 let compile ?(optim = false) sql =
   match compile_all ~optim sql with

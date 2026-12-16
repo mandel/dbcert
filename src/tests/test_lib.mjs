@@ -139,12 +139,56 @@ await check('unsupported SQL is an SQLError naming the construct', () => {
   for (const [sql, message] of [
     ["select s from t where s < 'B';", /^Unsupported: < between text and text, in s < 'B'/],
     ["select s from t where s like 'J%';", /^Unsupported: LIKE/],
-    ['select a / b as x from t;', /symbol \//],
+    ['select a / b as x from t;', /^Unsupported: the operator \/\./],
     ['select distinct a from t;', /DISTINCT/],
-    ['select a frm t;', /syntax error/],
+    ['select a frm t;', /^Syntax error at line 1, column 14, at "t"\.$/],
     ['select a from nowhere;', /./],
   ]) {
     assert.throws(() => db.exec(sql), e => e instanceof SQLError && message.test(e.message), sql);
+  }
+});
+
+await check('errors point into the caller\'s text, whatever the library adds to it', () => {
+  const db = sample();
+  // The library compiles the query after the schema's create tables, but
+  // the line and column are those of the text exec was given.
+  assert.throws(() => db.exec('select a\nfrom t\nwhere a = = 1;'),
+                { name: 'SQLError', message: /^Syntax error at line 3, column 11, at "="\.$/ });
+  // A parameter is parsed as a literal of its own length.
+  assert.throws(() => db.exec("select a from t where s = ? and a = = 1;", ['a long string']),
+                { name: 'SQLError', message: /^Syntax error at line 1, column 37, at "="\.$/ });
+  assert.throws(() => db.compile("select a from t where s = ? and a = = 1;"),
+                { name: 'SQLError', message: /^Syntax error at line 1, column 37, at "="\.$/ });
+  // Columns count characters.
+  assert.throws(() => db.exec("select a from t where s = 'é' and a = = 1;"),
+                { name: 'SQLError', message: /column 39,/ });
+});
+
+await check('text that ends inside a statement is refused, not ignored', () => {
+  const db = new DBCert();
+  assert.throws(() => db.exec('create table t (a int)'),
+                { name: 'SQLError',
+                  message: 'The text ends inside the statement that starts at line 1, column 1: a statement ends with ;.' });
+  assert.deepStrictEqual(db.schema, {});
+  db.exec('create table t (a int);');
+  assert.throws(() => db.exec('select a from t'), { name: 'SQLError', message: /^The text ends inside/ });
+  // A comment after the last statement is fine, with or without a newline.
+  assert.deepStrictEqual(db.exec('select a from t; -- all of them'), []);
+});
+
+await check('queries the compiler refuses are explained in terms of the query', () => {
+  const db = sample();
+  for (const [sql, message] of [
+    ['select a from u;', 'Unknown table u: no CREATE TABLE declares it.'],
+    ['select c from t;', 'Unknown column c: no item of the FROM clause has it.'],
+    ['select x.a from t;', 'x.a: there is no table or alias x in the FROM clause.'],
+    ['select t.a from t as x;', 't.a: table t is named x in the FROM clause, so write x.a.'],
+    ['select a, b from t group by a;',
+     'Column b is selected, but it is neither grouped (GROUP BY a) nor inside an aggregate, as in max(b).'],
+    ['select a from t union select a, b from t;',
+     'The two sides of UNION have different numbers of columns: 1 and 2.'],
+  ]) {
+    assert.throws(() => db.exec(sql), { name: 'SQLError', message }, sql);
   }
 });
 
