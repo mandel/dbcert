@@ -22,6 +22,10 @@
       column in the rows the compiled code returns and [type] is ["int"],
       ["text"] or ["bool"]; [tables] maps each table of the schema to its
       columns, [[{ name, type }]], in declaration order;
+    - [declare(sql)], which parses SQL text without compiling it and
+      returns [{ ok: { tables, queries } }] or [{ error: <message> }]: the
+      tables its CREATE TABLE statements declare, as for [compile], and
+      the number of queries;
     - [runtime], the Q*cert JavaScript runtime the compiled code calls into.
 
     Under Node.js, or any CommonJS loader, they are properties of
@@ -67,26 +71,41 @@ let js_column (c : Dbcert_lib.column) =
 
 let js_array l = Js.Unsafe.inject (Js.array (Array.of_list l))
 
+let js_tables (tables : Dbcert_lib.table list) =
+  Js.Unsafe.inject
+    (Js.Unsafe.obj
+       (Array.of_list
+          (List.map
+             (fun (t : Dbcert_lib.table) ->
+               ( t.table_name
+               , js_array
+                   (List.map
+                      (fun (n, ty) ->
+                        Js.Unsafe.obj
+                          [| ("name", js_string n)
+                           ; ("type", js_string (string_of_column_type ty)) |])
+                      t.table_columns) ))
+             tables)))
+
 let js_compiled (c : Dbcert_lib.compiled) =
-  let tables =
-    Js.Unsafe.obj
-      (Array.of_list
-         (List.map
-            (fun (t : Dbcert_lib.table) ->
-              ( t.table_name
-              , js_array
-                  (List.map
-                     (fun (n, ty) ->
-                       Js.Unsafe.obj
-                         [| ("name", js_string n)
-                          ; ("type", js_string (string_of_column_type ty)) |])
-                     t.table_columns) ))
-            c.tables))
-  in
   Js.Unsafe.obj
     [| ("code", js_string c.code)
      ; ("columns", js_array (List.map js_column c.result_columns))
-     ; ("tables", Js.Unsafe.inject tables) |]
+     ; ("tables", js_tables c.tables) |]
+
+let declare (sql : Js.Unsafe.any) =
+  if Js.typeof sql <> Js.string "string" then
+    error "declare: the argument must be a string"
+  else
+    match Dbcert_lib.declarations (Js.to_string (Js.Unsafe.coerce sql)) with
+    | Ok (tables, queries) ->
+        Js.Unsafe.obj
+          [| ("ok", Js.Unsafe.inject
+                      (Js.Unsafe.obj
+                         [| ("tables", js_tables tables)
+                          ; ("queries", Js.Unsafe.inject queries) |])) |]
+    | Error e -> error (Dbcert_lib.string_of_error e)
+    | exception e -> error ("declare: " ^ Printexc.to_string e)
 
 let compile (sql : Js.Unsafe.any) =
   if Js.typeof sql <> Js.string "string" then
@@ -105,15 +124,29 @@ let commonjs : bool =
        "typeof module === 'object' && module !== null \
         && typeof module.exports === 'object'")
 
+(* js_of_ocaml's runtime, when it starts, sets two globals of its own:
+   [jsoo_create_file], an API for creating pseudo-files, and
+   [caml_fs_tmp], the list of files to create at start-up.  Its
+   file-system initialisation reads them once and nothing reads them
+   afterwards; the compiler does no I/O.  They are removed, so that
+   loading dbcert.js leaves only [dbcert] in a browser, and nothing under
+   CommonJS (DECISIONS D43). *)
+let () =
+  Js.Unsafe.delete Js.Unsafe.global (Js.string "jsoo_create_file");
+  Js.Unsafe.delete Js.Unsafe.global (Js.string "caml_fs_tmp")
+
 let () =
   let compile_sql = Js.Unsafe.inject (Js.wrap_callback compile_sql) in
   let compile = Js.Unsafe.inject (Js.wrap_callback compile) in
+  let declare = Js.Unsafe.inject (Js.wrap_callback declare) in
   let runtime = Js.Unsafe.inject (Js.string Dbcert_lib.runtime) in
   if commonjs then begin
     Js.export "compileSQL" compile_sql;
     Js.export "compile" compile;
+    Js.export "declare" declare;
     Js.export "runtime" runtime
   end else
     Js.Unsafe.set Js.Unsafe.global "dbcert"
       (Js.Unsafe.obj
-         [| ("compileSQL", compile_sql); ("compile", compile); ("runtime", runtime) |])
+         [| ("compileSQL", compile_sql); ("compile", compile); ("declare", declare)
+          ; ("runtime", runtime) |])

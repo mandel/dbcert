@@ -124,6 +124,13 @@ type compiled =
     and the schema the query was typed against. *)
 val compile : ?optim:bool -> string -> (compiled, error) result
 
+(** [declarations sql] parses [sql] without compiling it, and returns the
+    tables its CREATE TABLE statements declare, in order, and how many
+    queries it holds.  Errors are those of {!compile_all} for text that
+    cannot be read, and {!Unsupported_statement} for an INSERT or for a
+    table declared twice. *)
+val declarations : string -> (table list * int, error) result
+
 (** [compile_sql sql] is [compile_all] for SQL text holding exactly one
     query, returning the JavaScript for it.  Preceding CREATE TABLE
     statements are allowed and expected: they carry the schema.  Text with

@@ -83,7 +83,7 @@ Pull requests into `next`, one per step.
 |---|---|---|
 | Reject at compile time what the verified semantics leaves undefined, naming the construct | **PR** | `src/extraction/sql_check.ml` (D41). String order, `like`, boolean `=`, mixed types, arithmetic and aggregates on non-integers. Also found and rejected: set operations and `in` over `table t` / `select *` returned no row, whatever the data. |
 | Result column names and the schema from the compiler | **PR**, on the previous one | `compile(sql)` in `dbcert.js`: `{ code, columns, tables }`; `queryExec(query, db, columns)` names columns as the query does, fixing the `_` mangling (D37, D42). |
-| The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | to do | Rows checked against the schema; NULLs in the verified encoding. |
+| The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | **PR**, on the previous one | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
 | Error messages for the remaining cases | to do | "No query to compile" for a missing `;`; the SQL-algebra dumps. |
 
 ### Phase 4 numbers
@@ -96,6 +96,7 @@ Pull requests into `next`, one per step.
 | JavaScript build vs golden files | 85 of 85 |
 | Interface checks (`test_dbcert_js.js`) | 35 of 35 |
 | Data-model checks (`test_data_model.js`) | 67 of 67 |
+| Library checks (`test_lib.mjs`) | 31 of 31, including agreement with all 7 golden `.run` files |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 
@@ -255,12 +256,27 @@ that environment begins at step 3.
   "fail loudly, naming the construct".
 * The `dbcert-rocq9` environment's setup script does not install
   js_of_ocaml yet (`apt-get install js-of-ocaml`).
-* **For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): pass
-  input NULLs in the verified, typed encoding;
-  validate rows against the schema (integers as `{ $nat: n }`); and
-  replace the "not translatable" and "ill formed" messages, which print
-  SQL algebra, with ones naming the construct. (Rejecting the silent
-  constructs: D41. Result column names: D42.)
+* **For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): replace
+  the "not translatable" and "ill formed" messages, which print SQL
+  algebra, with ones naming the construct. (Done: rejecting the silent
+  constructs, D41; result column names, D42; typed NULLs and checked
+  rows, in the library, D43.)
+* **To do later, user's decision: move `sql_check` into Rocq** (D41).
+  It stays in OCaml for now. The plan:
+  - a `check` on the SQLCoq query in a new file of `src/theories`,
+    extracted and called before `sql_query_to_js`, leaving every existing
+    definition and lemma unchanged;
+  - soundness: an accepted query has no atom translated through a
+    fallback branch of `predicate_to_nraenv_bin` (`TnullFN.v`) or of the
+    term translations (`TnullFTN.v`, `TnullATN.v`);
+  - completeness: a rejected query has such an atom, stated against an
+    explicit spec that allows NULL literals (`a = null` already uses the
+    fallback and agrees with SQL);
+  - equal sorts on both sides of set operations.
+
+  `TnullFN.v`'s unfinished `well_typed_predicate` is the natural
+  upstream home for the predicate part. The `t_a`/`t.a` naming check is
+  to be replaced by a fix to `toCoq.ml` (next item) rather than proved.
 * **Upstream candidate (SQLToNRACert front end)**: `ToCoq` names the
   columns of the right-hand side of a set operation, and the values left
   of `in`, with `string_of_attribute_name` (`t_a`), where the qualified

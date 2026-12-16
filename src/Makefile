@@ -137,10 +137,21 @@ test_compile_sql.js: $(CMI) $(LIBCMO) tests/$(TESTPROGRAM).ml
 	$(BYTELINK) -o test_compile_sql.byte $(LIBCMO) tests/$(TESTPROGRAM).cmo
 	$(JSOO) $(JSOOFLAGS) $(JSOO_PRIMITIVES) -o $@ test_compile_sql.byte
 
-test-js: test_compile_sql.js dbcert.js
+test-js: test_compile_sql.js dbcert.js lib/index.mjs
 	node test_compile_sql.js
 	node tests/test_dbcert_js.js
 	node tests/test_data_model.js
+	node tests/test_lib.mjs
+
+# The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
+# needs dbcert.js at run time, not to build.
+TSC=tsc
+
+.PHONY: lib
+lib: lib/index.mjs
+
+lib/index.mjs: lib/index.mts lib/tsconfig.json runtime/loader.d.mts
+	$(TSC) -p lib
 
 # Install dbcert
 BIN=$(dir $(shell which ocamlopt))
@@ -155,6 +166,7 @@ clean: Makefile.coq
 	rm -f $(PROGRAM)
 	rm -f $(TESTPROGRAM)
 	rm -f dbcert.js dbcert.byte test_compile_sql.js test_compile_sql.byte
+	rm -f lib/index.mjs lib/index.d.mts
 	rm -f Makefile.coq
 	rm -f Makefile.coq.conf
 	rm -f _CoqProject

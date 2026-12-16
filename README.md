@@ -78,12 +78,71 @@ compile('create table t (a int, my_b text); select a as x, my_b from t;').ok.col
 ```
 
 In a browser, a plain `<script src="dbcert.js">` defines a single global,
-`dbcert`, with the same three properties.
+`dbcert`, with the same properties (and `declare(sql)`, which only parses).
 
 `make -C src test-js` checks it against the same golden files as the
 native build, byte for byte. Under js_of_ocaml OCaml integers have 32
 bits, so integer literals above 2147483647 are refused there (DECISIONS
 D35).
+
+## Using dbcert as a JavaScript library
+
+`src/lib/index.mts` is an in-memory database queried with SQL, in the
+style of alasql: each query goes through the verified compiler and runs
+as the JavaScript it produces. `make -C src js lib` builds it (TypeScript
+5 or later), as `src/lib/index.mjs` with its types in `index.d.mts`.
+
+```
+import { DBCert } from './src/lib/index.mjs';
+
+const db = new DBCert();
+db.exec('create table emp (name text, age int, boss bool);');
+db.tables.emp = [ { name: 'Ann', age: 41, boss: true },
+                  { name: 'Bob', age: 32, boss: false },
+                  { name: null,  age: 25 } ];
+
+db.exec('select name from emp where age > ?;', [30]);
+// [ { name: 'Ann' }, { name: 'Bob' } ]
+
+const byBoss = db.compile('select boss, count(*) as n from emp group by boss;');
+byBoss();
+// [ { boss: true, n: 1 }, { boss: false, n: 1 }, { boss: null, n: 1 } ]
+
+db.exec("select name from emp where name like 'A%';");
+// SQLError: Unsupported: LIKE, in name like 'A%'. The verified semantics
+// does not define it: it is always UNKNOWN, so no row would pass.
+```
+
+* **`db.exec(sql, params)`** runs SQL text holding `create table`
+  statements and at most one query, with `?` placeholders for `params`.
+  It returns the query's rows, or the number of tables declared.
+* **`db.compile(sql)`** compiles one query and returns a function that
+  runs it on the current rows, with its parameters.
+* **`db.tables`** holds each table's rows as plain objects: `int` columns
+  take numbers (or bigints), `text` strings, `bool` booleans, and `null`
+  (or a missing property) is NULL. Rows are checked against the schema
+  each time a query reads the table, and a wrong value is a `TypeError`
+  naming the table, row and column.
+* Results come back the same way, named as the query names its columns
+  (`a`, `x` for `a as x`, `a + b` for an unnamed expression). Integers
+  are numbers, and a `RangeError` beyond ±(2^53 − 1); `new DBCert({
+  integers: 'bigint' })` returns bigints instead.
+* SQL dbcert does not accept is an `SQLError` with the compiler's
+  explanation, which names the construct ([DATA-MODEL.md](DATA-MODEL.md)
+  §3). Queries mean what the verified semantics says, which differs from
+  standard SQL in a few places (§4: `count(e)` counts NULLs, `union`
+  keeps duplicates, ...).
+* Parameters become SQL literals, so a query with parameters is compiled
+  once per distinct set of values (compiled queries are cached). Integer
+  parameters, like integer literals, must be within ±2147483647 (D35);
+  integers in the tables need not.
+* For a page whose Content-Security-Policy forbids `new Function`,
+  `db.precompile(sql)` returns an ES module to save ahead of time;
+  `db.load(await import('./q.mjs'))` then runs it without compiling.
+
+Under Node.js the library loads `src/dbcert.js` itself. In a browser,
+load `dbcert.js` with a `<script>` tag first, or pass the compiler as
+`new DBCert({ compiler })`. DECISIONS D43 describes the design.
 
 ## Examples
 
@@ -177,7 +236,9 @@ Everything around it is trusted, not proved:
   `src/extraction/sql_compiler.ml`;
 * the OCaml compiler, and js_of_ocaml for `dbcert.js`;
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
-  generated code, and the JavaScript engine itself.
+  generated code, the `DBCert` library (`src/lib/index.mts`), which
+  encodes its input and decodes its results, and the JavaScript engine
+  itself.
 
 `src/extraction/sql_check.ml` rejects the queries whose meaning the
 verified semantics leaves undefined, such as `<` on strings or `like`,

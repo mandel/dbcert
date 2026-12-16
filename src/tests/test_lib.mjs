@@ -1,0 +1,362 @@
+/*
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// The DBCert class (src/lib/index.mts).  Run from the src/ directory,
+// after make js lib:
+//   node tests/test_lib.mjs
+
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import url from 'node:url';
+import { createRequire } from 'node:module';
+
+const src = path.join(path.dirname(url.fileURLToPath(import.meta.url)), '..');
+const { DBCert, SQLError } = await import(path.join(src, 'lib', 'index.mjs'));
+
+let checks = 0;
+let failures = 0;
+async function check(name, f) {
+  try {
+    await f();
+    checks++;
+    console.log('ok   ' + name);
+  } catch (e) {
+    failures++;
+    console.log('FAIL ' + name + '\n     ' + String(e.stack || e).split('\n').slice(0, 3).join('\n     '));
+  }
+}
+
+const globalsBefore = new Set(Object.getOwnPropertyNames(globalThis));
+
+function sample() {
+  const db = new DBCert();
+  db.exec('create table t (a int, b int, s text, f bool);');
+  db.tables.t = [
+    { a: 7, b: 2, s: 'John', f: true },
+    { a: 3, b: null, s: 'Ann', f: false },
+    { a: null, b: 5, s: null, f: null },
+  ];
+  return db;
+}
+const sorted = rows => [...rows].sort((x, y) => JSON.stringify(x) < JSON.stringify(y) ? -1 : 1);
+
+// --- Declaring tables
+
+await check('exec declares tables and returns how many', () => {
+  const db = new DBCert();
+  assert.strictEqual(db.exec('create table t (a int);\ncreate table u (s text, f bool);'), 2);
+  assert.deepStrictEqual(db.tables, { t: [], u: [] });
+  assert.deepStrictEqual(db.schema, {
+    t: [{ name: 'a', type: 'int' }],
+    u: [{ name: 's', type: 'text' }, { name: 'f', type: 'bool' }],
+  });
+});
+
+await check('exec keeps rows that were set before the table was declared', () => {
+  const db = new DBCert();
+  db.tables.t = [{ a: 1 }];
+  db.exec('create table t (a int);');
+  assert.deepStrictEqual(db.exec('select a from t;'), [{ a: 1 }]);
+});
+
+await check('a table cannot be declared twice', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int);');
+  assert.throws(() => db.exec('create table t (b int);'), SQLError);
+  assert.throws(() => new DBCert().exec('create table u (a int); create table u (a int);'), SQLError);
+});
+
+await check('schema is a copy', () => {
+  const db = sample();
+  db.schema.t.push({ name: 'x', type: 'int' });
+  assert.strictEqual(db.schema.t.length, 4);
+});
+
+await check('exec declares tables and runs a query in the same text', () => {
+  const db = new DBCert();
+  assert.deepStrictEqual(db.exec('create table t (a int);\nselect a from t;'), []);
+  assert.deepStrictEqual(Object.keys(db.schema), ['t']);
+});
+
+await check('exec runs at most one query', () => {
+  assert.throws(() => sample().exec('select a from t; select b from t;'), SQLError);
+});
+
+// --- Queries and results
+
+await check('result columns are named as the query names them', () => {
+  const db = new DBCert();
+  db.exec('create table t (my_col int, s text);');
+  db.tables.t = [{ my_col: 1, s: 'x' }];
+  assert.deepStrictEqual(db.exec('select my_col, my_col + 1 as next_one, s from t;'),
+                         [{ my_col: 1, next_one: 2, s: 'x' }]);
+  assert.deepStrictEqual(db.exec('select * from t;'), [{ my_col: 1, s: 'x' }]);
+  assert.deepStrictEqual(db.exec('select count(*) from t;'), [{ 'count(*)': 1 }]);
+});
+
+await check('two result columns with the same name are refused', () => {
+  assert.throws(() => sample().exec('select x.a, y.a from t x, t y;'),
+                { name: 'SQLError', message: /two columns named a/ });
+});
+
+await check('NULL is null both ways, and 0, "" and false are values', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int, s text, f bool);');
+  db.tables.t = [{ a: 0, s: '', f: false }, { a: null, s: null, f: null }, {}];
+  assert.deepStrictEqual(db.exec('select a, s, f from t;'), [
+    { a: 0, s: '', f: false }, { a: null, s: null, f: null }, { a: null, s: null, f: null }]);
+  // The verified encoding of an int NULL carries 0, of a text NULL "":
+  // neither may compare equal to them.
+  assert.deepStrictEqual(db.exec('select a from t where a = 0;'), [{ a: 0 }]);
+  assert.deepStrictEqual(db.exec("select s from t where s = '';"), [{ s: '' }]);
+  assert.deepStrictEqual(db.exec('select a + 1 as x from t;'), [{ x: 1 }, { x: null }, { x: null }]);
+  assert.deepStrictEqual(db.exec('select f, count(*) as c from t group by f;'),
+                         [{ f: false, c: 1 }, { f: null, c: 2 }]);
+});
+
+await check('the semantic differences of DATA-MODEL §4 hold through the library', () => {
+  const db = sample();
+  assert.deepStrictEqual(db.exec('select count(a) as x from t;'), [{ x: 3 }]);
+  assert.deepStrictEqual(db.exec('select avg(b) as x from t;'), [{ x: 2 }]);
+  assert.deepStrictEqual(db.exec('select sum(b) as x from t where a = 3;'), [{ x: 0 }]);
+});
+
+await check('unsupported SQL is an SQLError naming the construct', () => {
+  const db = sample();
+  for (const [sql, message] of [
+    ["select s from t where s < 'B';", /^Unsupported: < between text and text, in s < 'B'/],
+    ["select s from t where s like 'J%';", /^Unsupported: LIKE/],
+    ['select a / b as x from t;', /symbol \//],
+    ['select distinct a from t;', /DISTINCT/],
+    ['select a frm t;', /syntax error/],
+    ['select a from nowhere;', /./],
+  ]) {
+    assert.throws(() => db.exec(sql), e => e instanceof SQLError && message.test(e.message), sql);
+  }
+});
+
+// --- Integers
+
+await check('int columns take numbers and bigints', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int);');
+  db.tables.t = [{ a: 1 }, { a: 2n }, { a: -3 }];
+  assert.deepStrictEqual(db.exec('select a from t;'), [{ a: 1 }, { a: 2 }, { a: -3 }]);
+});
+
+await check('integers beyond 2^53 need bigints, both ways', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int);');
+  db.tables.t = [{ a: 2 ** 60 }];
+  assert.throws(() => db.exec('select a from t;'), RangeError);
+  db.tables.t = [{ a: 2n ** 60n }];
+  assert.throws(() => db.exec('select a from t;'), RangeError);
+  const big = new DBCert({ integers: 'bigint' });
+  big.exec('create table t (a int);');
+  big.tables.t = [{ a: 2n ** 60n }, { a: 1 }];
+  assert.deepStrictEqual(big.exec('select a * 4 as x from t;'), [{ x: 2n ** 62n }, { x: 4n }]);
+});
+
+// --- Checking rows
+
+await check('rows are checked against the schema', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int, s text, f bool);');
+  for (const [rows, error, message] of [
+    [[{ a: '1' }], TypeError, /column a of row 0 of t is int, not "1"/],
+    [[{ a: 1.5 }], TypeError, /is int, not 1.5/],
+    [[{ s: 1 }], TypeError, /column s of row 0 of t is text, not 1/],
+    [[{ f: 0 }], TypeError, /is bool, not 0/],
+    [[{ a: { $nat: 1 } }], TypeError, /is int, not an object/],
+    [[{ x: 1 }], TypeError, /has a column "x" that the table does not declare/],
+    [[null], TypeError, /row 0 of t must be an object/],
+    [{}, TypeError, /tables.t must be an array/],
+    [undefined, TypeError, /tables.t must be an array/],
+  ]) {
+    db.tables.t = rows;
+    assert.throws(() => db.exec('select a from t;'), e => e instanceof error && message.test(e.message),
+                  JSON.stringify(rows));
+  }
+});
+
+await check('only the tables a query reads are checked', () => {
+  const db = sample();
+  db.exec('create table u (z int);');
+  db.tables.u = [{ z: 'not an int' }];
+  assert.deepStrictEqual(db.exec('select a from t where a = 7;'), [{ a: 7 }]);
+  assert.throws(() => db.exec('select z from u;'), TypeError);
+});
+
+await check('a query sees the rows as they are when it runs', () => {
+  const db = sample();
+  const q = db.compile('select count(*) as c from t;');
+  assert.deepStrictEqual(q(), [{ c: 3 }]);
+  db.tables.t.push({ a: 1 });
+  assert.deepStrictEqual(q(), [{ c: 4 }]);
+});
+
+// --- Parameters
+
+await check('parameters replace ? in order', () => {
+  const db = sample();
+  assert.deepStrictEqual(db.exec('select s from t where a = ? or b = ?;', [7, 5]),
+                         [{ s: 'John' }, { s: null }]);
+  assert.deepStrictEqual(db.exec('select a from t where a > ?;', [-1n]), [{ a: 7 }, { a: 3 }]);
+  assert.deepStrictEqual(db.exec('select a from t where a = ?;', [null]), []);
+});
+
+await check('string parameters may hold any character', () => {
+  const db = new DBCert();
+  db.exec('create table t (s text);');
+  const values = ["O'Neil", 'back\\slash', 'two\nlines', 'tab\there', '?', '-- not a comment', 'été'];
+  db.tables.t = values.map(s => ({ s }));
+  for (const v of values) {
+    assert.deepStrictEqual(db.exec('select s from t where s = ?;', [v]), [{ s: v }], v);
+  }
+});
+
+await check('? inside a string literal or a comment is not a parameter', () => {
+  const db = new DBCert();
+  db.exec('create table t (s text);');
+  db.tables.t = [{ s: '?' }, { s: 'x' }];
+  assert.deepStrictEqual(db.exec("select s from t -- why?\nwhere s = '?';"), [{ s: '?' }]);
+  assert.deepStrictEqual(db.exec("select s from t where s = 'it\\'s?' or s = ?;", ['x']), [{ s: 'x' }]);
+});
+
+await check('parameters are checked', () => {
+  const db = sample();
+  assert.throws(() => db.exec('select a from t where a = ?;'), /1 parameter, 0 given/);
+  assert.throws(() => db.exec('select a from t where a = ?;', [1, 2]), /1 parameter, 2 given/);
+  assert.throws(() => db.exec('select a from t where a = ?;', [1.5]), TypeError);
+  assert.throws(() => db.exec('select a from t where a = ?;', [{}]), TypeError);
+  assert.throws(() => db.exec('select a from t where a = ?;', [2147483648]),
+                { name: 'RangeError', message: /parameter 1 is 2147483648/ });
+  assert.deepStrictEqual(db.exec('select a from t where a < ?;', [2147483647]), [{ a: 7 }, { a: 3 }]);
+  assert.deepStrictEqual(db.exec('select a from t where a > ?;', [-2147483647n]), [{ a: 7 }, { a: 3 }]);
+  assert.throws(() => db.exec('select a from t;', [1]), /0 parameters, 1 given/);
+  // A parameter is a literal: its type is checked like one.
+  assert.throws(() => db.exec('select a from t where a = ?;', ['7']),
+                { name: 'SQLError', message: /= between integer and text/ });
+});
+
+// --- Prepared statements
+
+await check('compile returns a statement', () => {
+  const db = sample();
+  const q = db.compile('select a from t where b = ?;');
+  assert.deepStrictEqual(q([2]), [{ a: 7 }]);
+  assert.deepStrictEqual(q([5]), [{ a: null }]);
+  assert.deepStrictEqual(db.compile('select s from t where f;'.replace(' where f', ''))().length, 3);
+});
+
+await check('compile reports errors that do not depend on parameters at once', () => {
+  const db = sample();
+  assert.throws(() => db.compile("select a from t where s < ?;"), SQLError);
+  assert.throws(() => db.compile('select nope from t where a = ?;'), SQLError);
+  assert.throws(() => db.compile('create table u (a int); select a from t;'), SQLError);
+  assert.throws(() => db.compile('select a from t; select b from t;'), SQLError);
+});
+
+// --- Precompiled mode
+
+await check('precompile writes a module that load runs, without compiling', async () => {
+  const db = sample();
+  const text = db.precompile('select s, a + 1 as next from t where a = 7;');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dbcert-lib-'));
+  const file = path.join(dir, 'q.mjs');
+  fs.writeFileSync(file, text);
+  try {
+    const mod = await import(url.pathToFileURL(file).href);
+    // A database whose compiler cannot compile, nor give the runtime, runs it.
+    const real = createRequire(import.meta.url)('../dbcert.js');
+    const other = new DBCert({ compiler: {
+      compile() { throw new Error('compiled at run time'); },
+      declare: sql => real.declare(sql),
+      runtime: null,
+    } });
+    other.exec('create table t (a int, b int, s text, f bool);');
+    other.tables.t = db.tables.t;
+    assert.deepStrictEqual(other.load(mod)(), [{ s: 'John', next: 8 }]);
+    const mismatched = new DBCert();
+    mismatched.exec('create table t (a int);');
+    assert.throws(() => mismatched.load(mod), SQLError);
+  } finally {
+    fs.rmSync(dir, { recursive: true });
+  }
+  assert.throws(() => db.precompile('select a from t where a = ?;'), SQLError);
+});
+
+// --- Agreement with the golden results
+
+// The golden .run files hold what dbcertRun.js printed for each query on
+// the test databases.  The library must give the same rows, with its own
+// encoding of the input (typed NULLs, plain numbers).  Column names differ
+// where the old guess cut them (D37), so rows are compared by their values.
+function statements(sql) {
+  const out = [];
+  let cur = '';
+  for (const line of sql.split('\n')) {
+    if (line.trim().startsWith('--')) continue;
+    cur += line + '\n';
+    if (line.trim().endsWith(';')) { out.push(cur.trim()); cur = ''; }
+  }
+  return out;
+}
+const fromNat = v => v !== null && typeof v === 'object' && '$nat' in v ? v.$nat : v;
+const values = row => JSON.stringify(Object.values(row).map(fromNat).map(v => JSON.stringify(v)).sort());
+
+for (const [sqlFile, dbFile, golden] of [
+  ['simple/org1.sql', 'simple/db1.json', 'simple_org1'],
+  ['simple/org2.sql', 'simple/db1.json', 'simple_org2'],
+  ['simple/org3.sql', 'simple/db1.json', 'simple_org3'],
+  ['simple/org4.sql', 'simple/db1.json', 'simple_org4'],
+  ['simple/org5.sql', 'simple/db1.json', 'simple_org5'],
+  ['null/queries_null.sql', 'null/dbnull.json', 'null_queries_null'],
+  ['nested/queries_nested.sql', 'nested/dbnested.json', 'nested_queries_nested'],
+]) {
+  await check('the library agrees with golden/' + golden + '.run', () => {
+    // One line per query, "<case>[_<i>].js: <rows>", in the shell's glob
+    // order (_1, _10, _2, ...), not in query order.
+    const expected = [];
+    for (const l of fs.readFileSync(path.join(src, 'tests', 'golden', golden + '.run'), 'utf8')
+                       .trim().split('\n')) {
+      const label = l.slice(0, l.indexOf(': '));
+      const m = /_(\d+)\.js$/.exec(label.slice(golden.length));
+      expected[m === null ? 0 : Number(m[1])] = JSON.parse(l.slice(l.indexOf(': ') + 2));
+    }
+    const data = JSON.parse(fs.readFileSync(path.join(src, 'tests', dbFile), 'utf8'));
+    const db = new DBCert();
+    const queries = [];
+    for (const s of statements(fs.readFileSync(path.join(src, 'tests', sqlFile), 'utf8'))) {
+      if (/^create\s/i.test(s)) db.exec(s); else queries.push(s);
+    }
+    for (const t of Object.keys(db.tables)) {
+      db.tables[t] = data[t].map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fromNat(v)])));
+    }
+    assert.strictEqual(queries.length, expected.length);
+    queries.forEach((q, i) => {
+      assert.deepStrictEqual(db.exec(q).map(values).sort(), expected[i].map(values).sort(), q);
+    });
+  });
+}
+
+await check('the library and the compiler leave nothing in the global scope', () => {
+  const added = Object.getOwnPropertyNames(globalThis).filter(k => !globalsBefore.has(k));
+  assert.deepStrictEqual(added, []);
+});
+
+console.log('\n' + checks + ' checks, ' + failures + ' failures');
+if (failures > 0) process.exit(1);

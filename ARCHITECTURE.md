@@ -289,6 +289,23 @@ replaces a stale file of the same name from the initial import.
   `BigInt` (commit 25b2b61e), which is a runtime data-model change relative
   to the pinned v2.1.1.
 
+### (g) The library (dbcert, hand-written TypeScript)
+
+`src/lib/index.mts` (Phase 4, D43), built with `tsc -p src/lib` into
+`index.mjs` and `index.d.mts`. The `DBCert` class holds the schema and the
+rows (`tables`). On each query it:
+
+1. substitutes `?` parameters as SQL literals;
+2. calls `declare` (parse only) and `compile` of `dbcert.js`, with the
+   schema as CREATE TABLE text in front of the query;
+3. evaluates the code with `loadQuery`;
+4. passes a proxy as the database, which checks and encodes a table, with
+   typed NULLs, only when the compiled code reads it (`recDot`);
+5. decodes the rows by the columns `compile` reports.
+
+It imports only `runtime/loader.mjs` (typed by `runtime/loader.d.mts`),
+not `queryExec.mjs`, whose encoding it replaces.
+
 Two glue behaviours worth flagging now (to be handled in Phase 3/4, not in
 the verified code):
 
@@ -309,7 +326,7 @@ the verified code):
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
 | `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
-| `src/runtime/queryExec.mjs`, `src/dbcertRun.js` | hand-written (dbcert) | no |
+| `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
 ## 3. Build graph (`src/Makefile`)
