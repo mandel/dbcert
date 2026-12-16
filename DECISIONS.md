@@ -1722,3 +1722,91 @@ parameter with a value parameter, `group by`, `table ?`, `in (select
 ... from ?)`, two table parameters joined, one next to a declared table,
 a missing property, the schema and `db.tables` left alone, statements
 across sets of columns, and each error.
+
+### D46. INSERT, UPDATE and DELETE, unverified (Phase 4, follow-up)
+
+**Problem.** The brief asks for "CREATE TABLE / INSERT / UPDATE / DELETE
+in plain JS with a tiny parser, clearly marked unverified. SELECT always
+goes through the verified path." D43 did CREATE TABLE only: `insert` got
+`Unsupported: INSERT`, and `update` and `delete` a syntax error.
+
+**Decision.**
+
+* **A parser of the library's own**, `src/lib/dml.mts`, over the tokens
+  of `sql.mts` (D45). It reads the shape of the statement only: the
+  table, the columns, the literals and `?` of `values` and `set`. The
+  `where` condition, a `set` value that is more than a literal or `?`,
+  and the query of `insert ... select` are kept as slices of the
+  caller's text. A statement is DML when it starts with `insert`,
+  `update` or `delete` in lower case, like the compiler's keywords.
+* **Conditions and expressions go through the verified compiler.** For
+  `update t set a = e where c`, the library compiles `select dbcert_row,
+  e as dbcert_set_1 from t where c;`, over `t` with one more `int`
+  column, `dbcert_row`, holding each row's place (with `_` added while
+  `t` has such a column). The rows the query returns are the rows to
+  change, and its columns their new values. `delete` is the same
+  without the values; `insert ... select` runs its query as it is. So
+  which rows a condition selects, and with what three-valued logic, is
+  the verified semantics', and `where`, `set` and the query accept what
+  a query accepts there. Evaluating them in JavaScript would have been a
+  second, unverified semantics of the same expressions.
+  - Rejected: giving the numbered copy a fresh name and the alias `t`
+    (`from dbcert_target t`). The front end then types a subquery's
+    `from t` with the alias's columns, and the verified compiler refuses
+    `delete from t where a in (select a from t ...)`. With the numbered
+    table under its own name, such a subquery sees the extra column too,
+    which only `select *` there can notice; DATA-MODEL §3 says so.
+* **What is plain JavaScript, and trusted.** Picking the rows by
+  `dbcert_row`, storing the values, and the literals and parameters of
+  `values` and `set`, checked against the column's type: a mismatch is
+  an `SQLError` naming the statement and column, as the compiler's type
+  errors are, and a value that is no SQL value at all is a `TypeError`,
+  as for queries. A literal integer is stored as a number when it is
+  safe, else as a bigint, and as a bigint under `integers: 'bigint'`.
+* **New arrays, not mutation.** A statement puts a new array in
+  `tables.t`, with new objects for the rows it changes. The caller's
+  arrays and rows are never written to. This also makes `exec` all or
+  nothing at little cost: it remembers the arrays it replaced, and the
+  schema, and puts them back if a statement fails.
+* **Statements run in order.** `exec` used to declare every table of the
+  text, then compile its query against all of them. It now runs the
+  statements one after the other, so that `create table u ...; insert
+  into u ...; select ... from u;` works; a query sees the tables
+  declared before it. The compiler still checks the whole text first,
+  the DML blanked out (spaces, line ends kept), so that a syntax error
+  anywhere stops the text before anything runs, at the right line and
+  column.
+* **Positions.** A syntax or lexing error in a slice is reported at its
+  place in the caller's text, not in the query the library made. Lexing
+  errors elsewhere in the statement (an unclosed string, a character the
+  lexer does not know) are found by the library, in the compiler's
+  words, since the compiler never sees that text. One in the
+  library's glue (`1 +` before ` as dbcert_set_1`) is reported at what
+  the caller wrote there instead (the `where` or `;` after the `1 +`).
+* **What `exec` returns.** The query's rows if it runs one; else the
+  number of rows inserted, updated and deleted, summed; else the number
+  of tables declared, as before. `compile` and `precompile` take
+  queries only, and say to use `exec`.
+* `UPDATE` and `DELETE` in upper case get the hint the compiler gives
+  for `INSERT` and `SELECT`: keywords are lower case.
+
+**What it does not change.** No OCaml and no `.v` file. The compiler and
+the command line still refuse `insert` (`Unsupported: INSERT`). The
+verified compiler compiles every query the library runs, those it makes
+for DML included; the DML glue is in the trusted base, and the README
+lists it there.
+
+**Limits.** `set f = a > 1` cannot be written: the grammar has no
+boolean-valued terms, only conditions. No constraints are enforced (the
+`primary key`, `references` and `not null` that `create table` parses
+included), no `returning`, no aliases on the table.
+
+**Checked.** `test_lib.mjs`, 8 new checks (45). They cover literals of
+each type, negative integers, string escapes, a column list with the
+rest NULL, parameters across statements, `insert ... select`, `update`
+with three-valued logic and several `set`s, new arrays and untouched
+rows, `delete` with a subquery on the same table and with a table
+parameter, the order of statements, rollback of a `create table`, an
+`insert` and an `update` when a later query fails, a table with its own
+`dbcert_row` column, bigints, and each error with its message and
+position. The README example runs as written.

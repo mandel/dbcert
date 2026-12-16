@@ -356,7 +356,7 @@ the verified code):
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
 | `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/sql_explain.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
-| `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts`, `src/lib/sql.mts` | hand-written (dbcert) | no |
+| `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts`, `src/lib/sql.mts`, `src/lib/dml.mts` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
 ## 3. Build graph (`src/Makefile`)

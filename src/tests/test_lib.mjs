@@ -357,6 +357,138 @@ await check('table parameters are checked', () => {
                 { name: 'SQLError', message: 'Syntax error at line 1, column 14, at "?".' });
 });
 
+// --- INSERT, UPDATE and DELETE (unverified: DECISIONS D46)
+
+await check('insert adds rows of literals and parameters, and returns how many', () => {
+  const db = new DBCert();
+  assert.strictEqual(db.exec("create table t (a int, s text, f bool);\n" +
+                             "insert into t values (1, 'x', true), (-2, 'it\\'s', null);\n" +
+                             'insert into t (s, a) values (?, ?);', ['two\nlines', 3n]), 3);
+  assert.deepStrictEqual(db.tables.t, [
+    { a: 1, s: 'x', f: true }, { a: -2, s: "it's", f: null }, { a: 3n, s: 'two\nlines', f: null },
+  ]);
+  assert.deepStrictEqual(db.exec('select a from t where s = ?;', ['two\nlines']), [{ a: 3 }]);
+});
+
+await check('insert ... select runs the query through the verified compiler', () => {
+  const db = sample();
+  db.exec('create table u (n text, x int);');
+  assert.strictEqual(db.exec('insert into u (x, n) select a + b, s from t where b > ?;', [0]), 2);
+  assert.deepStrictEqual(sorted(db.tables.u), sorted([{ n: 'John', x: 9 }, { n: null, x: null }]));
+  assert.throws(() => db.exec('insert into u select s from t;'),
+                { name: 'SQLError', message: 'INSERT INTO u: the query gives 1 column, for 2.' });
+  assert.throws(() => db.exec('insert into u (x) select s from t;'),
+                { name: 'SQLError', message: /column s of the query is text, but column x is int/ });
+});
+
+await check('update sets the rows WHERE selects, with three-valued logic', () => {
+  const db = sample();
+  const before = db.tables.t;
+  const untouched = before[0];
+  // b < 4 is UNKNOWN for b NULL, and so is the OR: that row is not updated.
+  assert.strictEqual(db.exec("update t set a = a * 10, s = ?, f = null where b < 4 or s = 'x';",
+                             ['new']), 1);
+  assert.deepStrictEqual(db.tables.t, [
+    { a: 70, b: 2, s: 'new', f: null },
+    { a: 3, b: null, s: 'Ann', f: false },
+    { a: null, b: 5, s: null, f: null },
+  ]);
+  // New array, new objects for the rows that changed, the old ones as they were.
+  assert.notStrictEqual(db.tables.t, before);
+  assert.deepStrictEqual(untouched, { a: 7, b: 2, s: 'John', f: true });
+  assert.strictEqual(db.tables.t[1], before[1]);
+  assert.strictEqual(db.exec('update t set b = 0;'), 3);
+  assert.deepStrictEqual(db.tables.t.map(r => r.b), [0, 0, 0]);
+});
+
+await check('delete removes the rows WHERE selects, or all of them', () => {
+  const db = sample();
+  assert.strictEqual(db.exec("delete from t where a in (select a from t where s = 'John');"), 1);
+  assert.deepStrictEqual(db.tables.t.map(r => r.s), ['Ann', null]);
+  assert.strictEqual(db.exec('delete from t where not (a = 3);'), 0);  // UNKNOWN for a NULL
+  assert.strictEqual(db.exec('delete from t where exists (select * from ? where c = b);', [[{ c: 5 }]]), 1);
+  assert.strictEqual(db.exec('delete from t;'), 1);
+  assert.deepStrictEqual(db.tables.t, []);
+});
+
+await check('statements run in order, and all of them or none', () => {
+  const db = sample();
+  assert.deepStrictEqual(db.exec('create table u (a int); insert into u values (1), (2);\n' +
+                                 'delete from u where a = 1; select a from u;'), [{ a: 2 }]);
+  const rows = db.tables.t;
+  assert.throws(() => db.exec('create table v (a int); insert into t (a) values (1);\n' +
+                              'update t set a = 2; select nope from t;'),
+                { name: 'SQLError', message: /^Unknown column nope/ });
+  assert.strictEqual(db.tables.t, rows);
+  assert.ok(!('v' in db.schema) && !('v' in db.tables));
+  // A syntax error anywhere stops the text before it runs.
+  assert.throws(() => db.exec('delete from t; select a frm t;'), 
+                { name: 'SQLError', message: /^Syntax error at line 1, column 29, at "t"/ });
+  assert.strictEqual(db.tables.t.length, 3);
+});
+
+await check('parameters are numbered across the statements of the text', () => {
+  const db = new DBCert();
+  db.exec('create table t (a int, s text);');
+  assert.throws(() => db.exec('insert into t values (?, ?); update t set a = ? where s = ?;',
+                              [1, 'x', 'two', 'x']),
+                { name: 'SQLError', message: 'UPDATE t: column a is int, not "two" (parameter 3).' });
+  assert.throws(() => db.exec('insert into t values (?, ?); delete from t where a = ?;', [1, 'x', [1]]),
+                { name: 'TypeError', message: /parameter 3 is an array/ });
+  assert.deepStrictEqual(db.tables.t, []);
+});
+
+await check('DML errors name the statement, and point into the caller\'s text', () => {
+  const db = sample();
+  const errors = [
+    ['insert into nope values (1);', 'Unknown table nope: no CREATE TABLE declares it.'],
+    ['insert into t (a, a) values (1, 2);', 'INSERT INTO t names column a twice.'],
+    ['insert into t (z) values (1);', 'INSERT INTO t: table t has no column z.'],
+    ["insert into t (a) values ('1');", "INSERT INTO t: column a is int, not '1'."],
+    ['insert into t values (1, 2);', 'INSERT INTO t: row 1 of VALUES has 2 values, for 4 columns.'],
+    ['insert into t (a) values (b + 1);', 'Syntax error at line 1, column 27, at "b". A value of ' +
+     'INSERT ... VALUES is a literal or a ?; to compute values, use INSERT ... SELECT.'],
+    ['update t set a = s;', 'UPDATE t: SET a = s gives text, but column a is int.'],
+    ['update t set a = 1 +\n  where a = 1;', 'Syntax error at line 2, column 3, at "where".'],
+    ['delete from t\nwhere a = ;', 'Syntax error at line 2, column 11, at ";".'],
+    ['delete from t where a =;', 'Syntax error at line 1, column 24, at ";".'],
+    ['delete t;', 'Syntax error at line 1, column 8, at "t". DELETE is followed by FROM and a ' +
+     'table: delete from t where ...;'],
+    ["insert into t (s) values ('x);", 'Lexing error at line 1, column 27: the string that starts ' +
+     'there is not closed before the end of the line. A string cannot span lines: write \\n for a ' +
+     'newline in it.'],
+    ['delete from t # where a = 1;', "Lexing error at line 1, column 15: unexpected character '#'."],
+    ['delete from t where\n  a = #;', "Lexing error at line 2, column 7: unexpected character '#'."],
+    ['delete from t where\n  a = 99999999999;', 'Lexing error at line 2, column 7: the integer ' +
+     '99999999999 is too large.'],
+    ['UPDATE t SET a = 1;', 'Syntax error at line 1, column 1, at "UPDATE". Keywords are lower case ' +
+     'in dbcert: write update.'],
+    ['update t set a = 1', 'The text ends inside the statement that starts at line 1, column 1: ' +
+     'a statement ends with ;.'],
+  ];
+  for (const [sql, message] of errors) {
+    assert.throws(() => db.exec(sql), { name: 'SQLError', message }, sql);
+  }
+  assert.throws(() => db.exec("delete from t where s like 'J%';"), { name: 'SQLError', message: /^Unsupported: LIKE/ });
+  assert.throws(() => db.compile('delete from t;'),
+                { name: 'SQLError', message: 'compile takes a query; run INSERT, UPDATE and DELETE with exec' });
+  assert.throws(() => db.precompile('insert into t (a) values (1);'), SQLError);
+});
+
+await check('DML keeps to the declared types and the integers option', () => {
+  const db = new DBCert({ integers: 'bigint' });
+  db.exec('create table t (a int, dbcert_row int);');
+  db.exec('insert into t values (9007199254740993, 1), (2, 2);');
+  assert.deepStrictEqual(db.tables.t, [{ a: 9007199254740993n, dbcert_row: 1n }, { a: 2n, dbcert_row: 2n }]);
+  // The library numbers rows in a column of its own, whatever the table's.
+  assert.strictEqual(db.exec('update t set a = dbcert_row + 1 where dbcert_row = 2;'), 1);
+  assert.deepStrictEqual(db.exec('select a from t;'), [{ a: 9007199254740993n }, { a: 3n }]);
+  assert.throws(() => db.exec('insert into t (a) values (?);', [1.5]), SQLError);
+  assert.throws(() => db.exec('insert into t (a) values (?);', [{}]), TypeError);
+  db.tables.t = [{ a: 1, x: 2 }];
+  assert.throws(() => db.exec('delete from t where a = 1;'), { name: 'TypeError', message: /column "x"/ });
+});
+
 // --- Prepared statements
 
 await check('compile returns a statement', () => {
