@@ -151,6 +151,13 @@ that environment begins at step 3.
   (SQLFormalSemantics#1, sqltonracert#1, dbcert#1 and #2) were closed
   unmerged on purpose; their content is on `next`, the NULL fix as
   `6622431`. mandel/qcert#2 and #3 were merged into what is now `next`.
+* **SQLFormalSemantics `next` checked (2026-12-16).** The no-floats port
+  builds on Rocq 9.0.0: `make -j4 -C src` compiles 42 of 42 modules in
+  76 s with no errors, only deprecation warnings. Against upstream
+  `master` the statement guard reports 0 statement differences (4
+  import-only files, 2 Ltac bodies), and both have 0 `Admitted`/`admit`.
+  It needs neither Q*cert nor JsAst. Not installed here, since it would
+  replace the with-floats SQLFS that dbcert builds against.
 * **Answered 2026-12-14** (DECISIONS D29): the `query_imp` notation and
   the four extraction realizers are approved; README and opam now pin the
   `mandel` forks (D31); the JavaScript runtime is upstreamed as a Q*cert
