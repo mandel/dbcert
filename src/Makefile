@@ -26,14 +26,16 @@ MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/js_r
 CMI=$(MLIFILES:%.mli=%.cmi)
 CMX=$(MLFILES:%.ml=%.cmx)
 CMO=$(MLFILES:%.ml=%.cmo)
-# Rocq 9 installs Q*cert, the SQLToNRACert plugin and Rocq's own OCaml
-# libraries as findlib packages, so they are linked by name rather than by
-# path and archive list.
-OTHERLIB=-linkpkg -package calendar,uri,str,coq-qcert$(JS_RUNTIME_PKG),plugins_datacert.plugin,rocq-runtime.vernac
+# Q*cert and the SQL front end are findlib packages.  The front end is
+# plugins_datacert.frontend, the Rocq-free part of the SQLToNRACert plugin,
+# so no Rocq library is linked and the same objects build in bytecode for
+# js_of_ocaml.
+PACKAGES=calendar,uri,str,coq-qcert$(JS_RUNTIME_PKG),plugins_datacert.frontend
+OTHERLIB=-linkpkg -package $(PACKAGES)
 QCERTLIB=-open Qcert_lib
-DCERTLIB=-open Plugins_datacert -I ./extraction
+DCERTLIB=-open Sql_frontend -I ./extraction
 
-FLAGS=-rectypes -thread
+FLAGS=-rectypes
 COMPILEFLAGS=-cclib -lunix
 
 OCAMLC=ocamlfind ocamlc
