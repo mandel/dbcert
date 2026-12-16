@@ -140,6 +140,7 @@ test_compile_sql.js: $(CMI) $(LIBCMO) tests/$(TESTPROGRAM).ml
 test-js: test_compile_sql.js dbcert.js
 	node test_compile_sql.js
 	node tests/test_dbcert_js.js
+	node tests/test_data_model.js
 
 # Install dbcert
 BIN=$(dir $(shell which ocamlopt))

@@ -1304,3 +1304,44 @@ operations, grouping, `COUNT`) gave the same results with
 `{ $right: null }` and with the verified `{ $right: 0n }`, but the
 soundness theorem is stated for the verified encoding, so the input side
 should be brought in line once the schema is at hand.
+
+### D40. DATA-MODEL.md, and what writing it found (Phase 3)
+
+`DATA-MODEL.md` documents the JSON encoding of databases and results, the
+lexical rules, the grammar as `sql_parser.mly` accepts it, the subset that
+then compiles ("canonical SQL"), the constructs rejected with their
+messages, and the accepted constructs that differ from standard SQL. The
+grammar and rejection rules were read from SQLToNRACert's parser and
+`toCoq.ml`; the meaning of operators, aggregates and predicates from the
+verified translation (`jsql/term/TnullFTN.v`, `TnullATN.v`,
+`jsql/formula/TnullFN.v`). Every claim was then checked by running it:
+`src/tests/test_data_model.js` holds 52 checks, one per claim, and runs in
+`make test-js`, so a change in behaviour fails until the document follows.
+
+Found on the way:
+
+* A NULL computed by a query came back as `true`, `0` or `""`: fixed in
+  the runtime (D39).
+* **Silent, from missing definitions in the verified translation**:
+  `<`, `<=`, `>`, `>=` on strings, `like`, and `=`/`<>` on booleans are
+  always UNKNOWN, so they filter out every row; integer plus text is NULL.
+  They parse and type-check. Phase 4 is to reject them at compile time.
+* **Silent, and what the verified semantics says**: `count(e)` counts
+  NULLs; `avg` is integer division by the group's size, NULLs included;
+  an aggregate without `group by` over no rows gives no row; `union`
+  keeps duplicates; in `intersect` and `except`, a NULL never matches a
+  NULL. These are documented semantic differences (Phase 5's rule), not
+  glue to patch.
+* Every query of that kind was run with input NULLs in both encodings
+  (D39), with identical results.
+* Not checked anywhere until now: integers must be passed as
+  `{ $nat: n }`, and a plain number gives wrong results or a `TypeError`.
+  Validation against the schema is Phase 4's.
+* `/`, `%`, `^` and `min` are rejected by the typing pass, contrary to
+  what reading the verified translation alone suggested (it maps unknown
+  symbols to NULL); the typing pass never lets them through.
+
+### D-A6. Proof-obligation audit after Phase 3
+
+Phase 3 touches no `.v` file in any repository. 0 `Admitted` and 0
+`admit.` in dbcert, unchanged.
