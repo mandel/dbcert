@@ -1190,3 +1190,39 @@ bounds what the library can accept in practice, and DATA-MODEL.md
 `.v` change is an extraction directive in `SQLJSExtraction.v` (D34); no
 statement or proof changed. SQLToNRACert's change (D33) touches no `.v`
 file.
+
+### D37. The runtime as an ES module (Phase 3)
+
+`src/runtime/queryExec.js` becomes `src/runtime/queryExec.mjs`, an ES
+module exporting `natIn`, `natOut`, `inputTable`, `inputDB`,
+`outputTable` and `queryExec`. It had two implicit globals
+(`for (column in row)`, `for (tableName in db)`), which wrote `column` and
+`tableName` into the global scope on every call; an ES module is strict,
+where they would throw, so they are now `const`. It uses no Node.js API.
+`tests/test_queryExec.js` checks both: no `require`, `module.exports`,
+`process`, `Buffer` or `globalThis` in the source, and no global left
+behind after a call.
+
+`src/dbcertRun.js` stays the command line runner, in CommonJS so that the
+CommonJS files `dbcert -link` writes keep loading with `require`, and it
+reads files, which the module does not. It loads the module with
+`import()`, which works from CommonJS on every Node.js version that has
+ES modules; `require()` of an ES module would need Node.js 20.19 or 22.12.
+Behaviour is unchanged: the golden `.run` files pass as they are.
+
+Q*cert's runtime and the generated code also have to run in strict mode
+to be loaded as modules. Checked: all 20 golden queries that have a
+database give their golden result when loaded through
+`new Function('"use strict"; ' + runtime + query + 'return query;')`.
+The runtime is top-level function declarations and three `const`s, with
+no Node.js API.
+
+**Known limitation, kept as is.** `outputRow` names each result column by
+what follows the last `_` in its key (ARCHITECTURE.md §1(f)). Keys are
+`<table alias>_<column>` for a selected column (`_c0_my_col` when the
+front end invented the alias) and the bare name for `AS name`, so
+`SELECT a AS a_b` comes back as `b`, and a column `my_col` as `col`.
+Both the alias and the column may contain `_`, so no rule applied to the
+key alone can recover the name. The fix is for the compiler to report
+each result column's visible name with the code it generates, which is
+Phase 4's API work; this PR is a pure refactor and does not change it.

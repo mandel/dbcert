@@ -109,7 +109,7 @@ Everything around it is trusted, not proved:
   (SQLToNRACert's `Sql_frontend`), and the marshalling in
   `src/extraction/sql_compiler.ml`;
 * the OCaml compiler, and js_of_ocaml for `dbcert.js`;
-* Q*cert's JavaScript runtime and `src/runtime/queryExec.js`, which run the
+* Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, and the JavaScript engine itself.
 
 <!-- ## Packaging -->

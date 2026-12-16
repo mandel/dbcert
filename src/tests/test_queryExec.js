@@ -18,36 +18,69 @@
 // carry) are NULL; 0, "" and false are values.
 
 const assert = require('assert');
-const { inputDB } = require('../runtime/queryExec');
+const fs = require('fs');
+const path = require('path');
 
-const row = inputDB({ t: [ {
-    zero: 0, zerof: 0.0, empty: '', no: false,
-    nat0: { $nat: 0 }, name: 'John', missing: null, undef: undefined,
-} ] }).t.$coll[0];
+const runtimeFile = path.join(__dirname, '..', 'runtime', 'queryExec.mjs');
 
-const cases = [
-    ['zero',    { $left: 0 }],
-    ['zerof',   { $left: 0 }],
-    ['empty',   { $left: '' }],
-    ['no',      { $left: false }],
-    ['nat0',    { $left: 0n }],
-    ['name',    { $left: 'John' }],
-    ['missing', { $right: null }],
-    ['undef',   { $right: null }],
-];
+async function main() {
+    const { inputDB } = await import(runtimeFile);
 
-const show = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? x + 'n' : x);
+    const row = inputDB({ t: [ {
+        zero: 0, zerof: 0.0, empty: '', no: false,
+        nat0: { $nat: 0 }, name: 'John', missing: null, undef: undefined,
+    } ] }).t.$coll[0];
 
-let failures = 0;
-for (const [column, expected] of cases) {
-    try {
-        assert.deepStrictEqual(row['t.' + column], expected);
-        console.log('ok   ' + column);
-    } catch (e) {
-        failures++;
-        console.log('FAIL ' + column + ': got ' + show(row['t.' + column])
-                    + ', expected ' + show(expected));
+    const cases = [
+        ['zero',    { $left: 0 }],
+        ['zerof',   { $left: 0 }],
+        ['empty',   { $left: '' }],
+        ['no',      { $left: false }],
+        ['nat0',    { $left: 0n }],
+        ['name',    { $left: 'John' }],
+        ['missing', { $right: null }],
+        ['undef',   { $right: null }],
+    ];
+
+    const show = v => JSON.stringify(v, (k, x) => typeof x === 'bigint' ? x + 'n' : x);
+
+    let failures = 0;
+    for (const [column, expected] of cases) {
+        try {
+            assert.deepStrictEqual(row['t.' + column], expected);
+            console.log('ok   ' + column);
+        } catch (e) {
+            failures++;
+            console.log('FAIL ' + column + ': got ' + show(row['t.' + column])
+                        + ', expected ' + show(expected));
+        }
     }
+
+    // The module must not lean on Node.js, so that browsers can load it, and
+    // must not leave anything in the global scope.  As an ES module it is
+    // strict, so an implicit global would have thrown above already.
+    const source = fs.readFileSync(runtimeFile, 'utf8');
+    const extra = [];
+    for (const [name, pattern] of [
+        ['no require',      /\brequire\s*\(/],
+        ['no module.exports', /\bmodule\.exports\b/],
+        ['no process',      /\bprocess\./],
+        ['no Buffer',       /\bBuffer\b/],
+        ['no globalThis',   /\bglobalThis\b/],
+    ]) {
+        extra.push([name, () => assert.ok(!pattern.test(source))]);
+    }
+    extra.push(['no global left behind', () => {
+        for (const g of ['column', 'tableName']) assert.ok(!(g in globalThis), g);
+    }]);
+    for (const [name, check] of extra) {
+        try { check(); console.log('ok   ' + name); }
+        catch (e) { failures++; console.log('FAIL ' + name); }
+    }
+
+    const total = cases.length + extra.length;
+    console.log(total + ' checks, ' + failures + ' failures');
+    process.exit(failures === 0 ? 0 : 1);
 }
-console.log(cases.length + ' checks, ' + failures + ' failures');
-process.exit(failures === 0 ? 0 : 1);
+
+main();
