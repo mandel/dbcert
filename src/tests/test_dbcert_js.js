@@ -141,6 +141,83 @@ async function main() {
     assert.strictEqual(dbcert.compileSQL(org1).ok, dbcert.compileSQL(org1).ok);
   });
 
+  // compile(): the code, the result's columns and the schema.
+  const schema = 'create table t (a int, my_col int, s text, f bool);\n' +
+                 'create table u (z text);\n';
+  const n = x => ({ $nat: x });
+  const db = { t: [{ a: n(7), my_col: n(2), s: 'x', f: true },
+                   { a: n(3), my_col: null, s: 'y', f: false }],
+               u: [{ z: 'w' }] };
+
+  check('compile returns the same code as compileSQL', () => {
+    const r = dbcert.compile(org1);
+    assert.deepStrictEqual(Object.keys(r), ['ok']);
+    assert.deepStrictEqual(Object.keys(r.ok), ['code', 'columns', 'tables']);
+    assert.strictEqual(r.ok.code, dbcert.compileSQL(org1).ok);
+  });
+
+  check('compile reports the schema, in declaration order', () => {
+    assert.deepStrictEqual(dbcert.compile(schema + 'select a from t;').ok.tables, {
+      t: [{ name: 'a', type: 'int' }, { name: 'my_col', type: 'int' },
+          { name: 's', type: 'text' }, { name: 'f', type: 'bool' }],
+      u: [{ name: 'z', type: 'text' }],
+    });
+  });
+
+  check('compile returns the same errors as compileSQL', () => {
+    for (const sql of [schema, 'select from', schema + "select a from t where s < 'b';", 42]) {
+      assert.deepStrictEqual(dbcert.compile(sql).error,
+                             dbcert.compileSQL(sql).error.replace(/^compileSQL:/, 'compile:'));
+    }
+  });
+
+  // [query, the result's column names, in order, and their types]
+  for (const [sql, names, types] of [
+    ['select a from t;', ['a'], ['int']],
+    ['select x.a from t x;', ['a'], ['int']],
+    ['select a as my_name from t;', ['my_name'], ['int']],
+    ['select my_col from t;', ['my_col'], ['int']],
+    ['select s, f from t;', ['s', 'f'], ['text', 'bool']],
+    ['select a + my_col from t;', ['a + my_col'], ['int']],
+    ['select count(*) from t;', ['count(*)'], ['int']],
+    ['select - a from t;', ['- a'], ['int']],
+    ['select f, count(*) as c from t group by f;', ['f', 'c'], ['bool', 'int']],
+    ['table t;', ['a', 'my_col', 's', 'f'], ['int', 'int', 'text', 'bool']],
+    ['select * from t;', ['a', 'my_col', 's', 'f'], ['int', 'int', 'text', 'bool']],
+    ['select * from t x, u;', ['a', 'my_col', 's', 'f', 'z'], ['int', 'int', 'text', 'bool', 'text']],
+    ['select q.y from (select a from t) q(y);', ['y'], ['int']],
+    ['select a from t union select my_col from t;', ['a'], ['int']],
+    ['select a, s from t except select my_col, s from t;', ['a', 's'], ['int', 'text']],
+  ]) {
+    check('compile names the columns of ' + sql, () => {
+      const c = dbcert.compile(schema + sql).ok;
+      assert.deepStrictEqual(c.columns.map(col => col.name), names);
+      assert.deepStrictEqual(c.columns.map(col => col.type), types);
+      // The keys are exactly the properties of the rows the code returns.
+      const query = loadQuery(c.code, dbcert.runtime);
+      const raw = query(Object.fromEntries(Object.entries(db).map(([t, rows]) =>
+        [t, { $coll: rows.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) =>
+          [t + '.' + k, v === null ? { $right: null } : { $left: typeof v === 'object' ? BigInt(v.$nat) : v }]))),
+              $length: rows.length }])));
+      assert.ok(raw.$length > 0, 'the query returned no row to check');
+      for (const row of raw.$coll) {
+        assert.deepStrictEqual(Object.keys(row).sort(), c.columns.map(col => col.key).sort());
+      }
+      // queryExec, given the columns, names them as the query does.
+      for (const row of queryExec(query, db, c.columns)) {
+        assert.deepStrictEqual(Object.keys(row), names);
+      }
+    });
+  }
+
+  check('queryExec with columns keeps names that contain _', () => {
+    const c = dbcert.compile(schema + 'select my_col, a as a_b from t where a = 7;').ok;
+    const q = loadQuery(c.code, dbcert.runtime);
+    assert.deepStrictEqual(queryExec(q, db, c.columns), [{ my_col: n(2), a_b: n(7) }]);
+    // Without them, the old guess cuts at the last _ (DECISIONS D37).
+    assert.deepStrictEqual(queryExec(q, db), [{ col: n(2), b: n(7) }]);
+  });
+
   console.log('\n' + checks + ' checks, 0 failures');
 }
 

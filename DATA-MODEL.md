@@ -70,19 +70,28 @@ property per column:
   `primary key`, `references` and `foreign key` are parsed and ignored.
 
 **A result** is an array of rows, in no specified order: queries have bag
-semantics. A result column is named:
+semantics. `compile` reports the result's columns, in order, as `{ name,
+key, type }` (D42), and `queryExec(query, db, columns)` names each column
+as the query does:
 
 | Query | Column |
 |---|---|
 | `select a from t`, `select x.a from t x` | `a` |
 | `select a as x from t` | `x` |
-| `select a as my_name from t` | `name`, **wrongly**: the runtime keeps what follows the last `_` (D37) |
-| a column named `my_col` | `col`, **wrongly**, for the same reason |
-| `select * from t` | `c0.a`, `c0.b`, …: qualified by an alias the front end invents |
-| `table t` | `t.a`, `t.b`, … |
+| `select a as my_name from t` | `my_name` |
+| `select a + b from t`, `select count(*) from t` | `a + b`, `count(*)`: the expression's text |
+| `select * from t`, `table t` | `a`, `b`, …, the table's columns |
+| `select a from t union select b from u` | `a`, from the left-hand side |
 
-The two wrong cases need the compiler to report each result column's
-name, which is Phase 4's API work (D37).
+`key` is the property that holds the column in the rows the compiled code
+returns, which the typing pass names itself (`_c0_a`, `_c1`, `_c0.a`).
+Called without `columns`, `queryExec` guesses the names from those keys,
+as the command line runner does: it keeps what follows the last `_`,
+which cuts `my_name` to `name`, and `select *` gives `c0.a`, `c0.b`
+(D37).
+
+Two columns can have the same name: `select x.a, y.a from t x, t y`.
+`queryExec` then keeps the last one; rename one with `as`.
 
 ## 3. The SQL dbcert accepts
 

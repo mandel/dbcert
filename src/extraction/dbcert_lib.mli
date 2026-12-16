@@ -65,12 +65,38 @@ type debug =
   ; nraenv_optimized : string  (** the optimised NRAe query *)
   }
 
+(** The type of a column. *)
+type column_type =
+  | Int     (** [int], [integer] *)
+  | Text    (** [text], [varchar(n)] *)
+  | Bool    (** [bool], [boolean] *)
+  | Float   (** never produced: the SQL front end has no float type *)
+
+(** A column of a query's result. *)
+type column =
+  { key : string
+      (** the property holding it in the rows the compiled code returns:
+          [a], or [t.a] for a column qualified by a table or by an alias
+          the front end invents ([_c0.a] for [SELECT *]) *)
+  ; name : string
+      (** its name as the query gives it: the [AS] name; else the column's
+          own name, [a] for [t.a]; else the expression's SQL text,
+          [a + b] or [count( * )] *)
+  ; column_type : column_type
+  }
+
 (** What compiling one query produced. *)
 type query_result =
   { sqlcoq : string                        (** the SQLCoq query *)
   ; debug : debug option
+  ; columns : column list
+      (** the result's columns, in order, as the typing pass computes
+          them ([ToCoq.sql_sort]) *)
   ; javascript : (string, error) result    (** the generated JavaScript *)
   }
+
+(** A table, as a CREATE TABLE statement declares it. *)
+type table = { table_name : string; table_columns : (string * column_type) list }
 
 (** [compile_all sql] compiles every query in [sql].  CREATE TABLE
     statements declare the schema the queries that follow are typed
@@ -86,6 +112,17 @@ type query_result =
     covers. *)
 val compile_all :
   ?optim:bool -> ?debug:bool -> string -> (query_result list, error) result
+
+(** A query compiled with everything a caller needs to run it. *)
+type compiled =
+  { code : string                 (** the generated JavaScript *)
+  ; result_columns : column list  (** its result's columns *)
+  ; tables : table list           (** the schema, in declaration order *)
+  }
+
+(** [compile sql] is {!compile_sql}, also returning the result's columns
+    and the schema the query was typed against. *)
+val compile : ?optim:bool -> string -> (compiled, error) result
 
 (** [compile_sql sql] is [compile_all] for SQL text holding exactly one
     query, returning the JavaScript for it.  Preceding CREATE TABLE

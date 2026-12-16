@@ -261,7 +261,8 @@ produced, which keeps the two from drifting apart. `make test` runs it and
 then `src/tests/run-golden.sh`.
 
 `src/extraction/dbcertJS.ml` is the entry point of the js_of_ocaml build
-(Phase 2, DECISIONS D35): it exports `compileSQL` and `runtime`. It
+(Phase 2, DECISIONS D35): it exports `compileSQL`, `compile` (Phase 4,
+D42: the code with the result's columns and the schema) and `runtime`. It
 replaces a stale file of the same name from the initial import.
 `example.ml` is still stale (it references a `Compiler` module and an older
 `sql_query_to_js` signature and is not in `MLFILES`).

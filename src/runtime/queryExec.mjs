@@ -72,41 +72,58 @@ export function inputDB(db) {
     }
     return output;
 }
+// A NULL is { $right: d }, whatever d is: the verified encoding gives it a
+// default of its type ("" for text, 0 for integers, true for booleans:
+// value_to_data in SQLToNRACert's TnullTD.v), so returning d turned a
+// computed NULL into "", 0 or true.  DECISIONS D39.
+function outputCell(cell) {
+    return Object.prototype.hasOwnProperty.call(cell, '$left') ? natOut(cell['$left']) : null;
+}
+// With the result's columns, as the compiler reports them (compile() in
+// dbcert.js: [{ name, key, type }]), each column is read from its key and
+// named as the query names it.
+function outputRowWithColumns(row, columns) {
+    const output = {};
+    for (const { name, key } of columns) {
+        if (!Object.prototype.hasOwnProperty.call(row, key)) {
+            throw new Error('dbcert: the result has no column ' + JSON.stringify(key));
+        }
+        output[name] = outputCell(row[key]);
+    }
+    return output;
+}
 function outputRow(row) {
     const output = {};
     for (const column in row) {
-        // XXX Funky column name thing.  A result column is named
-        // <table alias>_<column>, or just <alias> when the query names it.
-        // Keeping what follows the last '_' strips the table alias, but
-        // also cuts names that contain '_' themselves: `a AS a_b` comes
-        // back as `b`.  Both parts may contain '_', so the runtime cannot
-        // tell where to cut; DECISIONS D37.
+        // XXX Funky column name thing, when the columns are not given.  A
+        // result column is named <table alias>_<column>, or just <alias>
+        // when the query names it.  Keeping what follows the last '_'
+        // strips the table alias, but also cuts names that contain '_'
+        // themselves: `a AS a_b` comes back as `b`.  Both parts may contain
+        // '_', so the runtime cannot tell where to cut; DECISIONS D37.
+        // Passing the columns the compiler reports avoids it (D42).
         let newColumn;
         try {
             newColumn = column.split('_').pop();
         } catch(err) {
             newColumn = column;
         }
-        // { $left: v } is the value v; { $right: d } is NULL, whatever d
-        // is.  The verified encoding gives a NULL a default of its type as
-        // d ("" for text, 0 for integers, true for booleans: value_to_data
-        // in SQLToNRACert's TnullTD.v), so returning d turned a computed
-        // NULL into "", 0 or true.  DECISIONS D39.
-        const cell = row[column];
-        output[newColumn] =
-            Object.prototype.hasOwnProperty.call(cell, '$left')
-            ? natOut(cell['$left']) : null;
+        output[newColumn] = outputCell(row[column]);
     }
     return output;
 }
-export function outputTable(table) {
+export function outputTable(table, columns) {
     const outputTable = [];
     for (let i = 0; i < table.$length; i++) {
-        outputTable.push(outputRow(table.$coll[i]))
+        outputTable.push(columns === undefined
+                         ? outputRow(table.$coll[i])
+                         : outputRowWithColumns(table.$coll[i], columns));
     }
     return outputTable;
 }
 
-export function queryExec(query, db) {
-    return outputTable(query(inputDB(db)));
+/* [columns], optional, are the result's columns as the compiler reports
+ * them; without them, the result's names are guessed (D37). */
+export function queryExec(query, db, columns) {
+    return outputTable(query(inputDB(db)), columns);
 }

@@ -15,6 +15,13 @@
     - [compileSQL(sql)], which compiles SQL text holding exactly one query,
       with the CREATE TABLE statements it is typed against, and returns
       [{ ok: <JavaScript source> }] or [{ error: <message> }];
+    - [compile(sql)], the same, which returns
+      [{ ok: { code, columns, tables } }] or [{ error: <message> }]:
+      [columns] are the result's columns, in order, as
+      [{ name, key, type }], where [key] is the property holding the
+      column in the rows the compiled code returns and [type] is ["int"],
+      ["text"] or ["bool"]; [tables] maps each table of the schema to its
+      columns, [[{ name, type }]], in declaration order;
     - [runtime], the Q*cert JavaScript runtime the compiled code calls into.
 
     Under Node.js, or any CommonJS loader, they are properties of
@@ -44,6 +51,54 @@ let compile_sql (sql : Js.Unsafe.any) =
         error "compileSQL: the query is too deeply nested (stack overflow)"
     | exception e -> error ("compileSQL: " ^ Printexc.to_string e)
 
+let js_string s = Js.Unsafe.inject (Js.string s)
+
+let string_of_column_type = function
+  | Dbcert_lib.Int -> "int"
+  | Dbcert_lib.Text -> "text"
+  | Dbcert_lib.Bool -> "bool"
+  | Dbcert_lib.Float -> "float"
+
+let js_column (c : Dbcert_lib.column) =
+  Js.Unsafe.obj
+    [| ("name", js_string c.name)
+     ; ("key", js_string c.key)
+     ; ("type", js_string (string_of_column_type c.column_type)) |]
+
+let js_array l = Js.Unsafe.inject (Js.array (Array.of_list l))
+
+let js_compiled (c : Dbcert_lib.compiled) =
+  let tables =
+    Js.Unsafe.obj
+      (Array.of_list
+         (List.map
+            (fun (t : Dbcert_lib.table) ->
+              ( t.table_name
+              , js_array
+                  (List.map
+                     (fun (n, ty) ->
+                       Js.Unsafe.obj
+                         [| ("name", js_string n)
+                          ; ("type", js_string (string_of_column_type ty)) |])
+                     t.table_columns) ))
+            c.tables))
+  in
+  Js.Unsafe.obj
+    [| ("code", js_string c.code)
+     ; ("columns", js_array (List.map js_column c.result_columns))
+     ; ("tables", Js.Unsafe.inject tables) |]
+
+let compile (sql : Js.Unsafe.any) =
+  if Js.typeof sql <> Js.string "string" then
+    error "compile: the argument must be a string"
+  else
+    match Dbcert_lib.compile (Js.to_string (Js.Unsafe.coerce sql)) with
+    | Ok c -> Js.Unsafe.obj [| ("ok", Js.Unsafe.inject (js_compiled c)) |]
+    | Error e -> error (Dbcert_lib.string_of_error e)
+    | exception Stack_overflow ->
+        error "compile: the query is too deeply nested (stack overflow)"
+    | exception e -> error ("compile: " ^ Printexc.to_string e)
+
 let commonjs : bool =
   Js.to_bool
     (Js.Unsafe.js_expr
@@ -51,11 +106,14 @@ let commonjs : bool =
         && typeof module.exports === 'object'")
 
 let () =
-  let compile = Js.Unsafe.inject (Js.wrap_callback compile_sql) in
+  let compile_sql = Js.Unsafe.inject (Js.wrap_callback compile_sql) in
+  let compile = Js.Unsafe.inject (Js.wrap_callback compile) in
   let runtime = Js.Unsafe.inject (Js.string Dbcert_lib.runtime) in
   if commonjs then begin
-    Js.export "compileSQL" compile;
+    Js.export "compileSQL" compile_sql;
+    Js.export "compile" compile;
     Js.export "runtime" runtime
   end else
     Js.Unsafe.set Js.Unsafe.global "dbcert"
-      (Js.Unsafe.obj [| ("compileSQL", compile); ("runtime", runtime) |])
+      (Js.Unsafe.obj
+         [| ("compileSQL", compile_sql); ("compile", compile); ("runtime", runtime) |])

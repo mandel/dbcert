@@ -1405,3 +1405,48 @@ in SQLToNRACert would make them work; that is an upstream candidate
 **Also documented.** `sum` over a group where every value is NULL gives
 0, not NULL (`TnullATN.v` drops the NULLs and adds what is left): a new
 row in DATA-MODEL §4.
+
+### D42. The compiler reports the result's columns and the schema (Phase 4)
+
+**Problem.** The rows a compiled query returns hold each column under a
+name the typing pass makes up:
+- `_c0_a` for `select a`;
+- `_c1` for `select a + b`;
+- `_c0.a` for `select *`.
+
+The runtime guessed the user's names by keeping what follows the last
+`_`, which cut names that contain `_` (`my_name` came back as `name`) and
+gave `c0.a` for `select *` (D37). A library must return the names the
+query gives. To check its input, it also needs the schema.
+
+**Decision.** `Dbcert_lib.compile` returns the code with:
+- the result's columns, from `ToCoq.sql_sort` of the typed query;
+- the tables of the CREATE TABLE statements, in declaration order.
+
+Each column carries:
+- `key`: the attribute name the verified compiler is given, which the
+  generated code uses unchanged as the property name. This is built as in
+  `Sql_compiler.typed_attribute_name_to_extracted`.
+- `type`: from the sort.
+- `name`: from the query as written (`written_names`). That is the `AS`
+  name; else the column's own name (`a` for `x.a`); else the expression's
+  SQL text (`a + b`, `count(*)`, as alasql does). For `select *` and
+  `table t`, it is the sort's own column name.
+
+`dbcert.js` exports this as `compile(sql)`, which returns
+`{ ok: { code, columns, tables } }`. `compileSQL` is unchanged.
+`queryExec(query, db, columns)` reads each column from its key and names
+it. Without `columns` it guesses as before, so `dbcertRun.js`, the CLI
+and the golden files are unchanged.
+
+**Checked.** `tests/test_dbcert_js.js` runs 15 queries covering:
+- aliases, names containing `_`, expressions, aggregates;
+- `select *` over one table and over a join, and `table t`;
+- a renamed subquery, `union` and `except`.
+
+For each, the keys are exactly the properties of every row the code
+returns, and the names and types are the expected ones.
+
+**Not handled here.** Two result columns may have the same name
+(`select x.a, y.a from t x, t y`); `queryExec` keeps the last. The
+library is to refuse such queries.
