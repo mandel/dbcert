@@ -26,10 +26,10 @@ depends: [
   "coq-sqltonracert"
 ]
 pin-depends: [
-  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#qcert-master-e112de6d" ]
+  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#next" ]
   [ "rocq-jsast.3.0.0" "git+https://github.com/querycert/jsast.git#v4.0.0" ]
-  [ "coq-sqlformalsemantics.dev" "git+https://github.com/mandel/SQLFormalSemantics.git#with-floats" ]
-  [ "coq-sqltonracert.dev" "git+https://github.com/mandel/sqltonracert.git#main" ]
+  [ "coq-sqlformalsemantics.dev" "git+https://github.com/mandel/SQLFormalSemantics.git#next-with-floats" ]
+  [ "coq-sqltonracert.dev" "git+https://github.com/mandel/sqltonracert.git#next" ]
 ]
 tags: [
   "category:Miscellaneous/Coq Extensions"

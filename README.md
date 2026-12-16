@@ -12,9 +12,9 @@ forks, which `coq-dbcert.opam` pins:
 
 | Dependency | Repository | Branch |
 |---|---|---|
-| Q*cert | https://github.com/mandel/qcert | `qcert-master-e112de6d` |
-| SQLFormalSemantics | https://github.com/mandel/SQLFormalSemantics | `with-floats` |
-| SQLToNRACert | https://github.com/mandel/sqltonracert | `main` |
+| Q*cert | https://github.com/mandel/qcert | `next` |
+| SQLFormalSemantics | https://github.com/mandel/SQLFormalSemantics | `next-with-floats` |
+| SQLToNRACert | https://github.com/mandel/sqltonracert | `next` |
 
 The version for Coq 8.11.2 and Q*cert v2.1.1 is commit `74641df`.
 
