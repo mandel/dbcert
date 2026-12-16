@@ -19,7 +19,7 @@ compile time rather than run it (§3, DECISIONS D41).
 |---|---|
 | Keywords | **lowercase only**: `select`, not `SELECT`. `group by` and `order by` are single tokens, written with exactly one space. |
 | Identifiers | a letter, then letters, digits and `_`; case-sensitive. A keyword is not an identifier. |
-| Integers | an optional `-` and digits: `42`, `-1`. Because the `-` belongs to the literal, `a-1` lexes as `a` `-1` and is a syntax error; write `a - 1`. |
+| Integers | an optional `-` and digits: `42`, `-1`. Because the `-` belongs to the literal, `a-1` lexes as `a` `-1` and is a syntax error, whose message says to write `a - 1`. |
 | Range of integer literals | up to 2^62−1 in the native build, 2^31−1 in `dbcert.js`, whose OCaml integers have 32 bits (DECISIONS D35). |
 | Floats | no float literal and no float column type. |
 | Strings | `'...'`, on one line, with the escapes `\'`, `\\`, `\n` and `\t`. SQL's `''` is not an escape. |
@@ -173,8 +173,9 @@ is:
   `where`, `group by` and `having`; `table t`; and `union`, `intersect`,
   `except` between queries.
 * **In `from`**: tables, with an optional alias and column renaming
-  (`t x(a1, b1)`), and subqueries, which must be named **with their
-  columns**: `(select a from t) q(a)`.
+  (`t x(a1, b1)`), and subqueries, which must be named, and whose columns
+  must be named too: `(select a from t) q(a)`, or `(select a as a from
+  t) q`.
 * **Expressions**, on integers only: `+`, `-`, `*` and unary `-`;
   integer, string, boolean and `null` literals; columns, qualified or not.
 * **Aggregates**: `count(*)`, `count(e)`, and `sum(e)`, `avg(e)`, `max(e)`
@@ -191,21 +192,23 @@ is:
 * With `in` and the set operations, the subquery (for `in`) or both sides
   must list their columns: not `table t`, and not `select *` (§3 table
   below).
-* **`group by`** on columns, not on expressions or select-list aliases.
+* **`group by`** on columns, or on the select-list alias of a column;
+  not on expressions.
 
 Rejected, with these messages:
 
 | Construct | Message |
 |---|---|
-| `/`, `%`, `^` | `Unknown return type of symbol /` (`%`, `^`) |
-| `min(e)` | `Unknown return type of aggregate symbol min` |
-| `distinct` | `SQLCoq does not handle DISTINCT` |
-| `order by` | `SQLCoq does not handle ORDER BY` |
-| `a = (select ...)`, a scalar subquery | `SQLCoq does not handle predicates applied to queries` |
-| `(select ...)` in `from` without a name | `Nested queries in FROM must be named` |
-| `(select ...) q`, named without columns | `SQLAlg query is ill formed (case 1)` |
-| the same column twice: `select a, a` | `SQLAlg query is not translatable` |
-| `group by` on an expression or an alias | `SQLAlg query is not translatable` |
+| `/`, `%`, `^` | `Unsupported: the operator /. dbcert's arithmetic has +, - and * only.` |
+| `min(e)` | `Unsupported: the aggregate min. dbcert has count, sum, avg and max.` |
+| `distinct` | `Unsupported: SELECT DISTINCT. dbcert's queries keep duplicate rows.` |
+| `order by` after `group by` | `Unsupported: ORDER BY. dbcert returns rows in no particular order.` |
+| `a = (select ...)`, a scalar subquery | `Unsupported: comparing with a subquery, as in a = (select ...). Write a = any (select ...), or all, instead.` |
+| `(select ...)` in `from` without a name | `A subquery in FROM needs a name: (select ...) as x, or (select ...) as x(a, b) to name its columns too.` |
+| `select a from (select a from t) q`: a subquery's column without `as` | `a: the subquery q does not name its column a with AS, so dbcert's front end gives that column a name of its own, and a does not refer to it. Write a as a in the subquery, or name its columns after it: (select ...) as q(a).` |
+| the same column twice: `select a, a` | `The result has two columns named a: rename one with AS.` |
+| `group by` on an expression, or on the alias of one | `Unsupported: GROUP BY on an expression, a + b. dbcert groups by columns only: compute the expression in a subquery and group by its column, ...` |
+| an alias reused by a subquery, `from t s where a in (select a from t s)` | `The alias s is given to an item of FROM in a subquery and to one in an enclosing query; dbcert needs the two to differ: rename one.` |
 | `+`, `-`, `*` on text or booleans | `Unsupported: + on text, in a + s. dbcert's arithmetic is on integers only.` |
 | `sum`, `max`, `avg` on text or booleans | `Unsupported: sum of text, in sum(s). ...` |
 | `<`, `<=`, `>`, `>=` on text or booleans, also with `all`/`any` | `Unsupported: < between text and text, in s < 'B'. dbcert orders integers only; ...` |
@@ -216,17 +219,41 @@ Rejected, with these messages:
 | `union`, `intersect`, `except` with different column types | `Unsupported: UNION between a query whose column 1 is integer and one where it is text.` |
 | `table t` or `select *` on either side of a set operation | `Unsupported: UNION of queries whose columns are qualified by a table, ...` |
 | `in (table t)`, `in (select * ...)` | `Unsupported: (a, b) IN (...) against a subquery whose columns are qualified by a table, ...` |
-| a non-aggregated column without `group by`: `select a, count(*)` | `SQLAlg query is ill formed (case 2)` |
-| `insert` | `Expecting CREATE or SELECT query` |
+| `insert` | `Unsupported: INSERT. dbcert compiles CREATE TABLE statements and queries only.` |
 
-The messages that start with `Unsupported:` come from dbcert's check
-(D41). Each names the construct and the fragment of the query it is in.
-Every query they reject used to compile, and then returned no row or NULLs
-where SQL would compare strings, match a pattern or report a type error;
-the last two returned no row whatever the data, because the front end
-names the columns of the two sides differently (`t.a` against `t_a`).
-The `not translatable` and `ill formed` messages go on to print the query
-in SQL algebra, which is not something a user can act on.
+The messages that start with `Unsupported:` and name an operator's
+argument types come from dbcert's check (D41). Each names the construct
+and the fragment of the query it is in. Every query they reject used to
+compile, and then returned no row or NULLs where SQL would compare
+strings, match a pattern or report a type error; the last two returned no
+row whatever the data, because the front end names the columns of the two
+sides differently (`t.a` against `t_a`).
+
+The other messages explain a refusal of the typing pass or of one of the
+verified compiler's checks, in terms of the query (`sql_explain.ml`,
+D44). They used to be the typing pass's own words, an OCaml exception
+(`Not_found`), or the refused query printed in SQL algebra
+(`SQLAlg query is ill formed (case 1)`, `not translatable`). The algebra
+is still in the error for OCaml callers, and `dbcert -verbose` prints it.
+
+Mistakes in the query get the same treatment. Examples:
+
+| Query | Message |
+|---|---|
+| `select a from t` (no `;`) | `The text ends inside the statement that starts at line 1, column 1: a statement ends with ;.` |
+| `SELECT a FROM t;` | `Syntax error at line 1, column 1, at "SELECT". Keywords are lower case in dbcert: write select.` |
+| `select a from t limit 1;` | `Syntax error at line 1, column 23, at "1". dbcert does not support LIMIT.` |
+| `select a from t where s = 'x;` | `Lexing error at line 1, column 27: the string that starts there is not closed before the end of the line. ...` |
+| `select a from u;` | `Unknown table u: no CREATE TABLE declares it.` |
+| `select c from t;` | `Unknown column c: no item of the FROM clause has it.` |
+| `select t.a from t as s;` | `t.a: table t is named s in the FROM clause, so write s.a.` |
+| `select a, count(*) from t;` | `Column a is selected next to an aggregate without GROUP BY: group by a, or use it inside an aggregate, as in max(a).` |
+| `select a from t group by b;` | `Column a is selected, but it is neither grouped (GROUP BY b) nor inside an aggregate, as in max(a).` |
+| `select a from t union select a, b from t;` | `The two sides of UNION have different numbers of columns: 1 and 2.` |
+
+Lines and columns count from 1, in characters, in the text as given: the
+library reports them in the text passed to `exec` or `compile`, not in the
+schema it puts in front of it.
 
 ## 4. Accepted, but not standard SQL
 

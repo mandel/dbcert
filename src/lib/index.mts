@@ -232,6 +232,15 @@ function placeholders(sql: string): number[] {
   return at;
 }
 
+/* The text #declare parses for SQL with placeholders: each `?` becomes
+ * `0`, a literal of the same length, so that the line and column of a
+ * syntax error are those of the caller's text. */
+function parseable(sql: string): string {
+  let out = sql;
+  for (const i of placeholders(sql)) out = out.slice(0, i) + '0' + out.slice(i + 1);
+  return out;
+}
+
 function substitute(sql: string, at: number[], params: Value[] | undefined): string {
   const given = params === undefined ? 0 : params.length;
   if (!Array.isArray(params ?? [])) {
@@ -280,8 +289,9 @@ export class DBCert {
    * tables declared.
    */
   exec(sql: string, params?: Value[]): Row[] | number {
+    if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
+    const declared = this.#declare(parseable(sql));
     const text = this.#bind(sql, params);
-    const declared = this.#declare(text);
     if (declared.queries === 0) {
       this.#addTables(declared.tables);
       return Object.keys(declared.tables).length;
@@ -303,7 +313,7 @@ export class DBCert {
    */
   compile(sql: string): Statement {
     if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
-    const declared = this.#declare(sql.replace(/\?/g, 'null'));
+    const declared = this.#declare(parseable(sql));
     if (Object.keys(declared.tables).length > 0) {
       throw new SQLError('compile takes a query only; declare tables with exec');
     }

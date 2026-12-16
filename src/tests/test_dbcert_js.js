@@ -122,9 +122,17 @@ async function main() {
   });
 
   for (const [name, sql, message] of [
-    ['no query', 'create table t (a int);', 'No query to compile'],
+    ['no query', 'create table t (a int);', 'No query to compile: the text holds none.'],
     ['two queries', 'create table t (a int);\nselect a from t;\nselect a from t;', null],
-    ['a syntax error', 'select from', 'At offset 7: syntax error.'],
+    ['a syntax error', 'select from;', 'Syntax error at line 1, column 8, at "from".'],
+    ['a missing ;', 'create table t (a int);\nselect a\n  from t',
+     'The text ends inside the statement that starts at line 2, column 1: a statement ends with ;.'],
+    ['an unterminated string', "create table t (s text);\nselect s from t where s = 'x;",
+     'Lexing error at line 2, column 27: the string that starts there is not closed before the end of the line. A string cannot span lines: write \\n for a newline in it.'],
+    ['an unexpected character', 'create table t (a int);\nselect a from t where a = $1;',
+     "Lexing error at line 2, column 27: unexpected character '$'."],
+    ['an unknown table', 'create table t (a int);\nselect a from u;',
+     'Unknown table u: no CREATE TABLE declares it.'],
     ['an unsupported query', 'create table t (a int, b int);\nselect a + b from t group by a + b;', null],
     ['a number', 42, 'compileSQL: the argument must be a string'],
     ['no argument', undefined, 'compileSQL: the argument must be a string'],

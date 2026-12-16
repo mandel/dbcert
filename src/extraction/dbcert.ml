@@ -70,7 +70,7 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
       Printf.printf "Compilation to NRAe succeeded: %s\n\n" d.Dbcert_lib.nraenv;
       Printf.printf "The optimized NRAe query is: %s\n\n"
         d.Dbcert_lib.nraenv_optimized
-  | None -> if !verbose then Printf.printf "Compilation to NRAe failed"
+  | None -> if !verbose then Printf.printf "Compilation to NRAe failed\n"
   end;
   begin match q.Dbcert_lib.javascript with
   | Ok js ->
@@ -82,7 +82,17 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
       let file = output_file fileSQL index in
       Printf.printf "Corresponding JS query generated in: %s\n" file;
       Util.make_file file content
-  | Error e -> Printf.printf "%s\n" (Dbcert_lib.string_of_error e)
+  | Error e ->
+      Printf.printf "%s\n" (Dbcert_lib.string_of_error e);
+      (* The message names the construct at fault; the refused query in
+         SQL algebra, which the message used to be, is for -verbose. *)
+      begin match e with
+      | Dbcert_lib.Not_translatable_sqlalg { sqlalg; _ }
+      | Dbcert_lib.Not_well_formed_sqlalg { sqlalg; _ }
+      | Dbcert_lib.Not_more_well_formed_sqlalg { sqlalg; _ } when !verbose ->
+          Printf.printf "The SQLAlg query refused:\n\t%s\n" sqlalg
+      | _ -> ()
+      end
   end;
   flush stdout
 
@@ -97,4 +107,9 @@ let _ =
     | Ok queries ->
         List.iteri (emit fileSQL) queries;
         Printf.printf "Compilation to JavaScript finished\n"
-    | Error e -> failwith (Dbcert_lib.string_of_error e)
+    | Error e ->
+        (* The whole file is refused: say why on stderr and exit non-zero,
+           as the uncaught exception this replaces did, minus its
+           "Fatal error: exception Failure(...)" wrapping. *)
+        Printf.eprintf "%s: %s\n" fileSQL (Dbcert_lib.string_of_error e);
+        exit 2

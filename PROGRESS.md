@@ -75,28 +75,28 @@ Found on the way, not fixed (open items below): generated code grows
 exponentially with expression size, in both builds (D36); the native
 command line crashes on an integer literal beyond 2^62−1 (D35).
 
-## Phase 4 — Library API: in progress
+## Phase 4 — Library API: done, last step in review
 
 Pull requests into `next`, one per step.
 
 | Step | Status | Notes |
 |---|---|---|
-| Reject at compile time what the verified semantics leaves undefined, naming the construct | **PR** | `src/extraction/sql_check.ml` (D41). String order, `like`, boolean `=`, mixed types, arithmetic and aggregates on non-integers. Also found and rejected: set operations and `in` over `table t` / `select *` returned no row, whatever the data. |
-| Result column names and the schema from the compiler | **PR**, on the previous one | `compile(sql)` in `dbcert.js`: `{ code, columns, tables }`; `queryExec(query, db, columns)` names columns as the query does, fixing the `_` mangling (D37, D42). |
-| The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | **PR**, on the previous one | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
-| Error messages for the remaining cases | to do | "No query to compile" for a missing `;`; the SQL-algebra dumps. |
+| Reject at compile time what the verified semantics leaves undefined, naming the construct | merged (#7) | `src/extraction/sql_check.ml` (D41). String order, `like`, boolean `=`, mixed types, arithmetic and aggregates on non-integers. Also found and rejected: set operations and `in` over `table t` / `select *` returned no row, whatever the data. |
+| Result column names and the schema from the compiler | merged (#8) | `compile(sql)` in `dbcert.js`: `{ code, columns, tables }`; `queryExec(query, db, columns)` names columns as the query does, fixing the `_` mangling (D37, D42). |
+| The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | merged (#9) | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
+| Error messages that name the construct, for every refusal | **PR** | `src/extraction/sql_explain.ml` (D44): positions and hints for lexing and syntax errors, a missing `;` refused, the typing pass's exceptions and the verified checks' SQL-algebra dumps replaced by explanations in terms of the query. |
 
 ### Phase 4 numbers
 
 | Measurement | Value |
 |---|---|
 | Runtime checks (`test_queryExec.js`) | 25 of 25 |
-| Native unit tests | 85 of 85: 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed |
-| Golden cases | 8 of 8; `unit.out` changes for those 4 queries only |
-| JavaScript build vs golden files | 85 of 85 |
-| Interface checks (`test_dbcert_js.js`) | 35 of 35 |
-| Data-model checks (`test_data_model.js`) | 67 of 67 |
-| Library checks (`test_lib.mjs`) | 31 of 31, including agreement with all 7 golden `.run` files |
+| Native unit tests | 172 of 172: 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed (#7); the explanation blames nothing in 87 queries that compile (D44) |
+| Golden cases | 8 of 8; `unit.out` changes for those 4 queries (#7), and for the messages of the 4 the verified compiler refuses (D44) |
+| JavaScript build vs golden files | 172 of 172 |
+| Interface checks (`test_dbcert_js.js`) | 39 of 39 |
+| Data-model checks (`test_data_model.js`) | 68 of 68 |
+| Library checks (`test_lib.mjs`) | 34 of 34, including agreement with all 7 golden `.run` files |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 
@@ -250,17 +250,17 @@ that environment begins at step 3.
   five `AND`ed conditions 6.5 MB, in both builds. It looks like a
   duplicated sub-expression in the verified translation, so fixing it
   means changing the core; it needs your call before anyone starts.
-* The native command line dies with an uncaught exception on an integer
+* ~~The native command line dies with an uncaught exception on an integer
   literal beyond 2^62−1, and the JavaScript build reports a literal beyond
-  2^31−1 only as `int_of_string` (D35). Both belong to Phase 4's
-  "fail loudly, naming the construct".
+  2^31−1 only as `int_of_string` (D35).~~ Done in Phase 4: a lexing error
+  naming the literal and its position, in both builds (D44).
 * The `dbcert-rocq9` environment's setup script does not install
   js_of_ocaml yet (`apt-get install js-of-ocaml`).
-* **For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): replace
+* ~~**For Phase 4, from Phase 3** (DATA-MODEL.md, D37, D39, D40): replace
   the "not translatable" and "ill formed" messages, which print SQL
-  algebra, with ones naming the construct. (Done: rejecting the silent
+  algebra, with ones naming the construct.~~ Done: rejecting the silent
   constructs, D41; result column names, D42; typed NULLs and checked
-  rows, in the library, D43.)
+  rows, in the library, D43; the messages, D44.
 * **To do later, user's decision: move `sql_check` into Rocq** (D41).
   It stays in OCaml for now. The plan:
   - a `check` on the SQLCoq query in a new file of `src/theories`,
@@ -282,6 +282,9 @@ that environment begins at step 3.
   of `in`, with `string_of_attribute_name` (`t_a`), where the qualified
   columns of the other side reach the compiler as `t.a`. dbcert now
   rejects those queries (D41); fixing `toCoq.ml` would make them work.
+  The same renaming makes a subquery's column without `as` unreachable
+  (`select a from (select a from t) q`); dbcert explains it and gives the
+  workaround (D44). The fix belongs in the same place.
 * The opam files of all four repositories are written but not exercised
   with opam (D1, D31).
 * `src/Makefile` has no OCaml dependency tracking, so after a change to the

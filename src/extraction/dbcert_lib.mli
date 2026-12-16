@@ -19,23 +19,30 @@
     [Sql_query_to_js.sql_query_to_js], extracted from
     [theories/ToEJson.v].  Everything this module adds around it — the
     parser, the typing pass [ToCoq], the check in [sql_check.ml] that
-    rejects what the verified semantics leaves undefined, the marshalling
+    rejects what the verified semantics leaves undefined, the explanations
+    of [sql_explain.ml], the marshalling
     in [sql_compiler.ml] and the error reporting below — is unverified
     glue. *)
 
 (** {1 Errors} *)
 
-(** Why a piece of SQL did not compile.  The last six constructors mirror
-    the [result] type of [ToEJson.v] one for one. *)
+(** Why a piece of SQL did not compile.  Every message names the construct
+    at fault in the SQL as written, and the position for an error of the
+    lexer or the parser; {!Sql_explain} writes them.  The last six
+    constructors mirror the [result] type of [ToEJson.v] one for one. *)
 type error =
   | Lexing_error of string
-      (** the lexer rejected the input *)
-  | Syntax_error of int
-      (** the parser rejected the input at this byte offset *)
+      (** the lexer rejected the input; the message gives the position *)
+  | Syntax_error of { offset : int; message : string }
+      (** the parser rejected the token at this byte offset *)
+  | Incomplete_statement of string
+      (** the text ends inside a statement: its [;] is missing *)
   | Unsupported_statement of string
-      (** a statement that is neither CREATE TABLE nor a query *)
+      (** a statement that is neither CREATE TABLE nor a query, or a table
+          {!declarations} finds declared twice *)
   | Unsupported_query of string
-      (** the typing pass rejected the query, with its explanation *)
+      (** the typing pass rejected the query: an unknown table or column,
+          or a construct it does not handle *)
   | Unsupported_construct of string
       (** the query uses an operator on argument types the verified
           translation leaves undefined (it would be UNKNOWN or NULL), and
@@ -44,15 +51,17 @@ type error =
       (** {!compile_sql} was given SQL text containing no query *)
   | Multiple_queries of int
       (** {!compile_sql} was given SQL text containing several queries *)
-  | Not_weak_well_formed_sqlcoq
-  | Not_translatable_sqlalg of string
-  | Not_well_formed_sqlalg of string
-  | Not_more_well_formed_sqlalg of string
+  | Not_weak_well_formed_sqlcoq of string
+  | Not_translatable_sqlalg of { explanation : string; sqlalg : string }
+  | Not_well_formed_sqlalg of { explanation : string; sqlalg : string }
+  | Not_more_well_formed_sqlalg of { explanation : string; sqlalg : string }
+      (** one of the checks of the verified compiler refused the query:
+          [explanation] says why in terms of the query, and [sqlalg] is
+          the refused query in the SQL algebra *)
   | Compilation_imp_js_failed
   | Compilation_nra_js_failed
 
-(** A one-line explanation, in the wording the command line interface has
-    always used. *)
+(** The message for an error, in one paragraph. *)
 val string_of_error : error -> string
 
 (** {1 Compiling} *)
@@ -102,10 +111,11 @@ type table = { table_name : string; table_columns : (string * column_type) list 
     statements declare the schema the queries that follow are typed
     against, exactly as in a file passed to the command line interface.
 
-    The outer result is an error only when the input could not be read at
-    all, that is on a lexing or syntax error, since neither leaves a
-    position to carry on from.  A query that parses but does not compile
-    appears in the list with its own error.
+    The outer result is an error when the input could not be read at all
+    (a lexing or syntax error, or text that ends inside a statement), for
+    an INSERT, and when the typing pass cannot type a query.  A query that
+    the typing pass types but that does not compile appears in the list
+    with its own error.
 
     [optim] runs Q*cert's optimisers between NRAe and Imp.  It defaults to
     [false], which is the setting the soundness theorem of [ToEJson.v]

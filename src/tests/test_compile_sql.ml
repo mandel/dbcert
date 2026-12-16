@@ -57,7 +57,7 @@ let describe_error = function
   | Dbcert_lib.Not_translatable_sqlalg _ -> "not translatable"
   | Dbcert_lib.Not_well_formed_sqlalg _ -> "ill formed (case 1)"
   | Dbcert_lib.Not_more_well_formed_sqlalg _ -> "ill formed (case 2)"
-  | Dbcert_lib.Not_weak_well_formed_sqlcoq -> "weak ill formed"
+  | Dbcert_lib.Not_weak_well_formed_sqlcoq _ -> "weak ill formed"
   | Dbcert_lib.Unsupported_construct _ -> "unsupported construct"
   | e -> Dbcert_lib.string_of_error e
 
@@ -161,6 +161,71 @@ let check_integer_literals () =
   | Ok _ -> fail "an integer literal beyond max_int was silently accepted"
   end
 
+(* Sql_explain runs only on a query that was refused, and must then name
+   a cause that is really there.  It must find nothing to blame, at any
+   stage, in a query that compiles. *)
+let check_explain_quiet_sql ?(must_compile = false) case sql =
+  let tables = Hashtbl.create 8 and names = ref [] in
+  let buf = Lexing.from_string (sql ^ "\n") in
+  let rec parse acc =
+    match Sql_parser.line Sql_lexer.token buf with
+    | Sql_ast.SQL_Create (t, (cols, _)) ->
+        Hashtbl.replace tables t cols; names := !names @ [ t ]; parse acc
+    | Sql_ast.SQL_Query q -> parse (q :: acc)
+    | Sql_ast.SQL_Insert _ -> parse acc
+    | exception Sql_lexer.Eof -> List.rev acc
+  in
+  let queries = parse [] in
+  match Dbcert_lib.compile_all sql with
+  | Error _ -> ()
+  | Ok results ->
+      List.iteri
+        (fun index (q, r) ->
+          match r.Dbcert_lib.javascript with
+          | Error e ->
+              if must_compile then
+                fail "%s query %d does not compile: %s" case index
+                  (Dbcert_lib.string_of_error e)
+          | Ok _ ->
+              let blamed =
+                List.find_map
+                  (fun stage ->
+                    Sql_explain.query stage (Hashtbl.find_opt tables) !names q)
+                  Sql_explain.[ Front_end; Verified Weak_well_formed;
+                                Verified Translatable; Verified Well_formed;
+                                Verified More_well_formed ]
+              in
+              match blamed with
+              | None -> ok "%s query %d compiles, and nothing in it is blamed" case index
+              | Some m -> fail "%s query %d compiles, but Sql_explain blames: %s" case index m)
+        (List.combine queries results)
+
+let check_explain_quiet (case, sql_file) =
+  check_explain_quiet_sql case (read_file sql_file)
+
+(* Queries close to the ones Sql_explain explains, that compile. *)
+let check_explain_quiet_shapes () =
+  check_explain_quiet_sql ~must_compile:true "shapes"
+    "create table t (a int, b text, c int);\n\
+     create table u (a int, d int);\n\
+     select a from (select a as a from t) x;\n\
+     select x.a from (select * from t) x;\n\
+     select y from (select a from t) as x(y);\n\
+     select s.a from t s;\n\
+     select t1.a from t t1, t t2;\n\
+     select t.a from t, u;\n\
+     select a + 1 as x from t group by a;\n\
+     select a + c as x from t group by a, c;\n\
+     select a as x, count(*) as n from t group by x;\n\
+     select a, count(*) as n from t group by a having count(*) > 1;\n\
+     select a from t group by a, b having sum(c) > 0;\n\
+     select sum(a) + 1 as x from t;\n\
+     select a from t where a in (select a from u where u.d = t.c);\n\
+     select a from t where exists (select * from t s where s.a = t.a);\n\
+     select a from t where exists (select a from t where a = 1);\n\
+     select x, count(*) as n from (select a + 1 as x from t) s group by x;\n\
+     select a as x, b as y from t;\n"
+
 let cases =
   [ "simple_org1", "tests/simple/org1.sql"
   ; "simple_org2", "tests/simple/org2.sql"
@@ -174,6 +239,8 @@ let cases =
 
 let () =
   List.iter check_case cases;
+  List.iter check_explain_quiet cases;
+  check_explain_quiet_shapes ();
   check_compile_sql ();
   check_repeatable ();
   check_integer_literals ();
