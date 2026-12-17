@@ -144,6 +144,14 @@ let syntax_error text ~statement ~previous start stop =
     | None when token = ";" && has_word text statement start "select"
                 && not (has_word text statement start "from") ->
         Some "A SELECT needs a FROM clause."
+    | None when (match previous with
+                 | Some (pstart, pstop) -> token_text text pstart pstop = "delete"
+                 | None -> false) ->
+        Some "DELETE is followed by FROM and a table: delete from t where ...;"
+    | None when has_word text statement start "insert" && has_word text statement start "values"
+                && not (List.mem token [ ","; "("; ")"; ";" ]) ->
+        Some "A value of INSERT ... VALUES is a literal or a ?; to compute values, \
+              use INSERT ... SELECT."
     | None ->
         (match previous with
          | Some (pstart, pstop) ->

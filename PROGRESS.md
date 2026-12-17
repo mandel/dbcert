@@ -86,19 +86,19 @@ Pull requests into `next`, one per step.
 | The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | merged (#9) | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
 | Error messages that name the construct, for every refusal | merged (#10) | `src/extraction/sql_explain.ml` (D44): positions and hints for lexing and syntax errors, a missing `;` refused, the typing pass's exceptions and the verified checks' SQL-algebra dumps replaced by explanations in terms of the query. |
 | `?` in the place of a table (`from ?`), as in the brief's example | **PR** | Missed in #9 though Phase 4 was reported done (D45). Columns told from the rows. The grammar reads `?` ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2)); dbcert binds parameters in the parsed query, and the library never reads SQL text (D47). |
-| `insert`, `update`, `delete` in plain JavaScript, unverified | to do | The brief's DML, also missed in #9. |
+| `insert`, `update`, `delete`, unverified | **PR** | The brief's DML, also missed in #9 (D46). The grammar reads them; `src/extraction/sql_prepare.ml` plans them, with `where`, computed `set` values and `insert ... select` as a query the verified compiler compiles; the library applies the plan in JavaScript; `exec` runs statements in order, all or nothing. |
 
 ### Phase 4 numbers
 
 | Measurement | Value |
 |---|---|
 | Runtime checks (`test_queryExec.js`) | 25 of 25 |
-| Native unit tests | 179 of 179: 7 checks of `parse` and `prepare` (D47); 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed (#7); the explanation blames nothing in 87 queries that compile (D44) |
+| Native unit tests | 185 of 185: 13 checks of `parse` and `prepare` (D47); 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed (#7); the explanation blames nothing in 87 queries that compile (D44) |
 | Golden cases | 8 of 8; `unit.out` changes for those 4 queries (#7), and for the messages of the 4 the verified compiler refuses (D44) |
-| JavaScript build vs golden files | 179 of 179 (the same tests, under Node.js) |
+| JavaScript build vs golden files | 185 of 185 (the same tests, under Node.js) |
 | Interface checks (`test_dbcert_js.js`) | 39 of 39 |
 | Data-model checks (`test_data_model.js`) | 68 of 68 |
-| Library checks (`test_lib.mjs`) | 37 of 37, including agreement with all 7 golden `.run` files |
+| Library checks (`test_lib.mjs`) | 45 of 45, including agreement with all 7 golden `.run` files |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 

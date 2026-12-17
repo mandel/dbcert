@@ -111,21 +111,37 @@ const byBoss = db.compile('select boss, count(*) as n from emp group by boss;');
 byBoss();
 // [ { boss: true, n: 1 }, { boss: false, n: 1 }, { boss: null, n: 1 } ]
 
+db.exec("insert into emp values ('Di', 52, false);\n" +
+        'update emp set age = age + 1 where age > ?;', [40]);
+// 3: one row inserted, two updated
+
 db.exec("select name from emp where name like 'A%';");
 // SQLError: Unsupported: LIKE, in name like 'A%'. The verified semantics
 // does not define it: it is always UNKNOWN, so no row would pass.
 ```
 
-* **`db.exec(sql, params)`** runs SQL text holding `create table`
-  statements and at most one query, with `?` placeholders for `params`.
-  It returns the query's rows, or the number of tables declared.
+* **`db.exec(sql, params)`** runs SQL text holding `create table`,
+  `insert`, `update` and `delete` statements and at most one query, in
+  order, with `?` placeholders for `params`. It returns the query's rows;
+  else the number of rows inserted, updated and deleted; else the number
+  of tables declared. It runs all of the text or none of it: if a
+  statement fails, the schema and `db.tables` are as they were.
+* **`insert`, `update` and `delete` are not verified** (DECISIONS D46):
+  the verified semantics is of queries, and these change tables. The
+  grammar reads them, and dbcert turns their `where` conditions, their
+  computed `set` values and the query of `insert ... select` into a
+  query over the table, which the verified compiler compiles; the
+  library then applies the result in JavaScript. They replace `db.tables.t` with a new array, and leave the old
+  one and its rows as they were. [DATA-MODEL.md](DATA-MODEL.md) §3
+  gives their grammar.
 * **A `?` in the place of a table** (`from ?`, `from t, ?`, `table ?`)
   takes an array of rows. Its columns are those of the rows, typed by
   their values; it is not declared and does not go in `db.tables`. An
   empty array, or a column that is NULL in every row, has no type to
   tell: declare such a table with `create table` instead.
 * **`db.compile(sql)`** compiles one query and returns a function that
-  runs it on the current rows, with its parameters.
+  runs it on the current rows, with its parameters. It takes queries
+  only: run `insert`, `update` and `delete` with `exec`.
 * **`db.tables`** holds each table's rows as plain objects: `int` columns
   take numbers (or bigints), `text` strings, `bool` booleans, and `null`
   (or a missing property) is NULL. Rows are checked against the schema
@@ -145,8 +161,9 @@ db.exec("select name from emp where name like 'A%';");
   compiled once per distinct set of values, and a query with a table
   parameter once per distinct set of its columns (compiled queries are
   cached). Integer
-  parameters, like integer literals, must be within ±2147483647 (D35);
-  integers in the tables need not.
+  parameters, like integer literals, must be within ±2147483647 (D35),
+  those `insert` and `update` store included; integers in the tables
+  need not.
 * For a page whose Content-Security-Policy forbids `new Function`,
   `db.precompile(sql)` returns an ES module to save ahead of time;
   `db.load(await import('./q.mjs'))` then runs it without compiling.
@@ -250,7 +267,14 @@ Everything around it is trusted, not proved:
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, the `DBCert` library (`src/lib/index.mts`), which
   encodes its input and decodes its results, and the JavaScript engine
-  itself.
+  itself;
+* `insert`, `update` and `delete` (DECISIONS D46): their planning in
+  `src/extraction/sql_prepare.ml`, which makes the query that picks the
+  rows and computes the values and checks the literals and parameters
+  they store, and the library's `index.mts`, which applies the plan. The
+  rows they change and the values they compute come from a query
+  compiled by the verified compiler, but reading that query's result
+  back into the table is plain JavaScript.
 
 `src/extraction/sql_check.ml` rejects the queries whose meaning the
 verified semantics leaves undefined, such as `<` on strings or `like`,

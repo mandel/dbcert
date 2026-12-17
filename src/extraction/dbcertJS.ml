@@ -124,6 +124,18 @@ let compile (sql : Js.Unsafe.any) =
         error "compile: the query is too deeply nested (stack overflow)"
     | exception e -> error ("compile: " ^ Printexc.to_string e)
 
+(* Values, between OCaml and JavaScript.  An integer comes from
+   JavaScript as [{ int: "<decimal>" }], so that a bigint can be passed
+   too, and goes back as a number: an OCaml integer has 32 bits in
+   dbcert.js. *)
+let js_value = function
+  | Basics.VNull -> Js.Unsafe.inject Js.null
+  | Basics.VInt i -> Js.Unsafe.inject (Js.number_of_float (float_of_int i))
+  | Basics.VString s -> js_string s
+  | Basics.VBool b -> Js.Unsafe.inject (Js.bool b)
+  | Basics.VFloat f -> Js.Unsafe.inject (Js.number_of_float f)
+  | Basics.VParam _ -> failwith "dbcertJS.js_value: unbound parameter"
+
 exception Bad_argument of string
 
 let bad fmt = Printf.ksprintf (fun s -> raise (Bad_argument s)) fmt
@@ -163,9 +175,6 @@ let js_schema (v : Js.Unsafe.any) : Dbcert_lib.table list =
          { Dbcert_lib.table_name = t; table_columns = js_columns ("table " ^ t) (get v t) })
        keys)
 
-(* A parameter, from JavaScript: [null], [{ int: "<decimal>" }] (so that
-   a bigint can be passed too), [{ text }], [{ bool }], or [{ table }] with
-   the columns of a table parameter. *)
 let js_parameter i (v : Js.Unsafe.any) : Dbcert_lib.parameter =
   let what = "parameter " ^ string_of_int (i + 1) in
   if is_null v then Dbcert_lib.Value Basics.VNull
@@ -209,10 +218,27 @@ let parse (sql : Js.Unsafe.any) =
   | exception Stack_overflow -> error "parse: the text is too deeply nested (stack overflow)"
   | exception e -> error ("parse: " ^ Printexc.to_string e)
 
+let pairs l = js_array (List.map (fun (a, b) -> js_array [ js_string a; b ]) l)
+
 let js_prepared ((p : Dbcert_lib.prepared), param_tables) =
   let fields =
     match p with
     | Dbcert_lib.Run_query c -> [ ("kind", js_string "query"); ("query", Js.Unsafe.inject (js_compiled c)) ]
+    | Dbcert_lib.Insert_rows (t, rows) ->
+        [ ("kind", js_string "rows"); ("table", js_string t)
+        ; ("rows", js_array (List.map (fun r -> js_array (List.map js_value r)) rows)) ]
+    | Dbcert_lib.Insert_query (t, targets, c) ->
+        [ ("kind", js_string "insert"); ("table", js_string t)
+        ; ("targets", js_array (List.map js_string targets))
+        ; ("query", Js.Unsafe.inject (js_compiled c)) ]
+    | Dbcert_lib.Change ch ->
+        [ ("kind", js_string (if ch.delete then "delete" else "update")); ("table", js_string ch.table)
+        ; ("place", js_string ch.place)
+        ; ("fixed", pairs (List.map (fun (c, v) -> (c, js_value v)) ch.fixed))
+        ; ("computed", pairs (List.map (fun (c, k) -> (c, js_string k)) ch.computed))
+        ; ("query", match ch.query with
+                    | Some c -> Js.Unsafe.inject (js_compiled c)
+                    | None -> Js.Unsafe.inject Js.null) ]
   in
   let params =
     Js.Unsafe.obj

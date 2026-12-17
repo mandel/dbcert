@@ -408,7 +408,20 @@ let parse sql =
 
 type parameter = Value of Basics.value | Table of (string * column_type) list
 
-type prepared = Run_query of compiled
+type change =
+  { table : string
+  ; place : string
+  ; delete : bool
+  ; fixed : (string * Basics.value) list
+  ; computed : (string * string) list
+  ; query : compiled option
+  }
+
+type prepared =
+  | Run_query of compiled
+  | Insert_rows of string * Basics.value list list
+  | Insert_query of string * string list * compiled
+  | Change of change
 
 let coltype_of_column_type = function
   | Int -> Basics.TInt
@@ -473,6 +486,7 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
              Hashtbl.replace param_tables i name;
              Sql_prepare.Table name)
   in
+  let describe o = "parameter " ^ string_of_int (number o + 1) in
   let compile_bound q =
     declared := !tables;
     match compile_query ~optim:false ~debug:false q with
@@ -482,13 +496,44 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
          | Error e -> raise (Invalid e)
          | Ok code -> { code; result_columns = r.columns; tables = List.rev !tables })
   in
+  let types (c : compiled) = List.map (fun col -> coltype_of_column_type col.column_type) c.result_columns in
   let prepared =
     match line with
     | Sql_ast.SQL_Create _ -> invalid_arg "Dbcert_lib.prepare: CREATE TABLE"
     | Sql_ast.SQL_Query q ->
         Run_query (compile_bound (Sql_prepare.map_query (Sql_prepare.mapper lookup) q))
     | Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _ ->
-        raise (Invalid (dml_error line))
+        (match Sql_prepare.plan ~tables:schema_tables ~lookup ~describe line with
+         | Sql_prepare.Rows (t, rows) -> Insert_rows (t, rows)
+         | Sql_prepare.Insert_query (t, targets, q) ->
+             let c = compile_bound q in
+             Sql_prepare.check_insert_columns t targets
+               (List.map2 (fun col ty -> (col.name, ty)) c.result_columns (types c));
+             Insert_query (t, List.map fst targets, c)
+         | Sql_prepare.Change ch ->
+             let query =
+               Option.map
+                 (fun q ->
+                   (match Hashtbl.find_opt ToCoq.tables ch.table with
+                    | Some cols ->
+                        declare
+                          { table_name = ch.table
+                          ; table_columns =
+                              List.map (fun (c, ty) -> (c, column_type_of_coltype ty))
+                                (cols @ [ (ch.place, Basics.TInt) ]) }
+                    | None -> ());
+                   let c = compile_bound q in
+                   (match types c with
+                    | _ :: computed -> Sql_prepare.check_set_types ch computed
+                    | [] -> ());
+                   c)
+                 ch.query
+             in
+             Change
+               { table = ch.table; place = ch.place; delete = ch.delete
+               ; fixed = ch.fixed
+               ; computed = List.mapi (fun i (c, _) -> (c, Sql_prepare.set_column i)) ch.computed
+               ; query })
   in
   let param_tables = Hashtbl.fold (fun i n acc -> (i, n) :: acc) param_tables [] in
   (prepared, List.sort compare param_tables)
@@ -497,3 +542,4 @@ let prepare sql index schema params =
   match prepare_unguarded sql index schema params with
   | r -> Ok r
   | exception Invalid e -> Error e
+  | exception Sql_prepare.Error msg -> Error (Invalid_statement msg)

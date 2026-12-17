@@ -227,8 +227,8 @@ let check_explain_quiet_shapes () =
      select a as x, b as y from t;\n"
 
 (* Statements one at a time, as the JavaScript library runs them: [parse]
-   numbers the placeholders across the text, and [prepare] binds them
-   (DECISIONS D47). *)
+   numbers the placeholders across the text, and [prepare] binds them and
+   plans INSERT, UPDATE and DELETE (DECISIONS D47). *)
 let check_prepare () =
   let open Dbcert_lib in
   let schema = [ { table_name = "t"; table_columns = [ ("a", Int); ("s", Text) ] } ] in
@@ -260,6 +260,17 @@ let check_prepare () =
   (match prepared 1 with
    | Some (Run_query c) when c.result_columns <> [] -> ok "prepare binds the values of a query"
    | _ -> fail "prepare 1");
+  (match prepared 2 with
+   | Some (Insert_rows ("t", [ [ Basics.VNull; Basics.VString "p" ]; [ Basics.VNull; Basics.VString "x" ] ])) ->
+       ok "prepare gives INSERT ... VALUES as whole rows, NULL where not named"
+   | _ -> fail "prepare 2");
+  (match prepare sql 3 schema params with
+   | Ok (Change { delete = false; fixed = [ ("s", Basics.VNull) ]; computed = [ ("a", "dbcert_set_1") ]
+                ; query = Some c; place = "dbcert_row"; _ }, [ (3, "dbcert_param_4") ])
+     when List.map (fun col -> col.name) c.result_columns = [ "dbcert_row"; "dbcert_set_1" ] ->
+       ok "prepare plans UPDATE as a compiled query, with a table parameter"
+   | Ok _ -> fail "prepare 3: unexpected plan"
+   | Error e -> fail "prepare 3: %s" (string_of_error e));
   (match prepare "select b from ? where b > ?;" 0 schema [| Table [ ("b", Int) ]; Value (Basics.VInt 1) |] with
    | Ok (Run_query c, [ (0, "dbcert_param_1") ])
      when List.exists (fun (t : table) -> t.table_name = "dbcert_param_1") c.tables ->
@@ -270,11 +281,21 @@ let check_prepare () =
    | Error e when string_of_error e = "Parameter 1 has a column \"my col\", which SQL cannot name." ->
        ok "prepare refuses a column SQL cannot name"
    | _ -> fail "prepare and a column SQL cannot name");
-  (match prepare sql 2 schema params with
-   | Error e when string_of_error e
-                  = "Unsupported: INSERT. dbcert compiles CREATE TABLE statements and queries only." ->
-       ok "prepare refuses INSERT"
-   | _ -> fail "prepare and INSERT");
+  (match prepared 4 with
+   | Some (Change { delete = true; query = None; _ }) -> ok "prepare: DELETE without WHERE compiles nothing"
+   | _ -> fail "prepare 4");
+  let refused what sql expected =
+    match prepare sql 0 schema [||] with
+    | Error e when string_of_error e = expected -> ok "prepare refuses %s" what
+    | Error e -> fail "prepare, %s: %s" what (string_of_error e)
+    | Ok _ -> fail "prepare accepts %s" what
+  in
+  refused "a value of the wrong type" "insert into t values (1, 2);"
+    "INSERT INTO t: column s is text, not 2.";
+  refused "a computed value of the wrong type" "update t set a = s;"
+    "UPDATE t: SET a = s gives text, but column a is int.";
+  refused "an unknown column" "update t set z = 1;" "UPDATE t: table t has no column z.";
+  refused "an unknown table" "delete from v;" "Unknown table v: no CREATE TABLE declares it.";
   (match compile_sql "create table t (a int);\nselect a from t where a = ?;" with
    | Error e when string_of_error e
                   = "Unsupported: the parameter ? at line 2, column 27. dbcert compiles \

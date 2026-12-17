@@ -25,9 +25,10 @@ inferred.
 SQL text
   │  (a) lexer/parser                 OCaml, unverified   [SQLToNRACert plugin]
   ▼
-Sql_ast.SQL_Create / SQL_Query  (with `?`, for the library only)
-  │  (a') bind `?`                    OCaml, unverified   [dbcert: src/extraction/sql_prepare.ml]
-  │                                   (library only, D47)
+Sql_ast.SQL_Create / SQL_Query  (and, for the library only, `?` and
+  │                                SQL_Insert / SQL_Update / SQL_Delete)
+  │  (a') bind `?`; plan DML as a     OCaml, unverified   [dbcert: src/extraction/sql_prepare.ml]
+  │       query over the table        (library only, D47)
   ▼
   │  (b) name resolution + typing     OCaml, unverified   [SQLToNRACert plugin: ToCoq]
   ▼
@@ -297,7 +298,7 @@ then `src/tests/run-golden.sh`.
 (Phase 2, DECISIONS D35): it exports `compileSQL`, `compile` (Phase 4,
 D42: the code with the result's columns and the schema), `parse` and
 `prepare` (D47: the statements and placeholders of a text, and one
-statement bound and compiled) and `runtime`. It
+statement bound and compiled, or planned) and `runtime`. It
 replaces a stale file of the same name from the initial import.
 `example.ml` is still stale (it references a `Compiler` module and an older
 `sql_query_to_js` signature and is not in `MLFILES`).
@@ -333,11 +334,14 @@ rows (`tables`). It never reads SQL text itself (D47). On each text it:
 1. calls `parse` of `dbcert.js`, for the statements and their `?`;
 2. for each statement but `create table`, calls `prepare` with the
    schema and the parameters, values tagged by type and table parameters
-   as their inferred columns, and gets back the compiled query;
+   as their inferred columns; it gets back a compiled query, or for
+   INSERT, UPDATE and DELETE a plan (rows to add, or a compiled query
+   that picks the rows to change and computes their values);
 3. evaluates the code with `loadQuery`;
 4. passes a proxy as the database, which checks and encodes a table, with
    typed NULLs, only when the compiled code reads it (`recDot`);
-5. decodes the rows by the columns `prepare` reports.
+5. decodes the rows by the columns `prepare` reports, and applies a
+   plan to `tables` (D46).
 
 It imports only `runtime/loader.mjs` (typed by `runtime/loader.d.mts`),
 not `queryExec.mjs`, whose encoding it replaces.

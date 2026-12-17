@@ -25,7 +25,7 @@ compile time rather than run it (§3, DECISIONS D41).
 | Strings | `'...'`, on one line, with the escapes `\'`, `\\`, `\n` and `\t`. SQL's `''` is not an escape. |
 | Comments | `--` to the end of the line. |
 | Placeholders | `?` is a token of its own outside strings and comments: a parameter (§3). |
-| Statements | each ends with `;`. A file holds any number of `create table` statements and queries; `compileSQL` takes exactly one query, after the `create table`s it is typed against. |
+| Statements | each ends with `;`. A file holds any number of `create table` statements and queries; `compileSQL` takes exactly one query, after the `create table`s it is typed against. The library's `exec` also runs `insert`, `update` and `delete` (§3, end). |
 
 ## 2. Databases and results
 
@@ -108,7 +108,7 @@ Read from SQLToNRACert's `sql_parser.mly`. Terminals in quotes; `[x]` is
 optional, `{x}` repeats zero or more times.
 
 ```
-statement  ::= create | query
+statement  ::= create | query | insert | update | delete
 create     ::= "create" "table" ident "(" col_or_key { "," col_or_key } ")" ";"
 col_or_key ::= ident type [ "not" "null" ] [ "primary" "key" ]
                  [ "references" ident [ "(" ident ")" ] ]
@@ -165,9 +165,8 @@ condition (`where f` is a syntax error; `not like` too).
 A `?` is a placeholder for a parameter: for a value where a `value` may
 be, for a table after `from` and `table`. Only the library binds
 parameters (D45, D47); the compiler and the command line refuse a query
-with a `?`, naming its line and column. The grammar also reads `insert`,
-`update` and `delete`, which dbcert refuses (`Unsupported: UPDATE.
-dbcert compiles CREATE TABLE statements and queries only.`).
+with a `?`, naming its line and column. `insert`, `update` and `delete`
+are at the end of this section.
 
 ### Canonical SQL: what then compiles
 
@@ -227,7 +226,7 @@ Rejected, with these messages:
 | `union`, `intersect`, `except` with different column types | `Unsupported: UNION between a query whose column 1 is integer and one where it is text.` |
 | `table t` or `select *` on either side of a set operation | `Unsupported: UNION of queries whose columns are qualified by a table, ...` |
 | `in (table t)`, `in (select * ...)` | `Unsupported: (a, b) IN (...) against a subquery whose columns are qualified by a table, ...` |
-| `insert` | `Unsupported: INSERT. dbcert compiles CREATE TABLE statements and queries only.` |
+| `insert`, to the compiler (the library runs it: below) | `Unsupported: INSERT. dbcert compiles CREATE TABLE statements and queries only.` |
 
 The messages that start with `Unsupported:` and name an operator's
 argument types come from dbcert's check (D41). Each names the construct
@@ -263,6 +262,62 @@ Mistakes in the query get the same treatment. Examples:
 Lines and columns count from 1, in characters, in the text as given: the
 library reports them in the text passed to `exec` or `compile`, not in the
 schema it puts in front of it.
+
+### INSERT, UPDATE and DELETE, in the library only
+
+The grammar reads them, dbcert plans them in OCaml, and the `DBCert`
+library's `exec` applies the plan in JavaScript: they are not verified
+(DECISIONS D46). The compiler and the command line refuse them
+(`Unsupported: UPDATE. dbcert compiles CREATE TABLE statements and
+queries only.`).
+
+```
+insert     ::= "insert" "into" ident [ "(" idents ")" ]
+               ( "values" row { "," row } | expr ) ";"
+row        ::= "(" value { "," value } ")"
+update     ::= "update" ident "set" ident "=" term { "," ident "=" term }
+               [ "where" formula ] ";"
+delete     ::= "delete" "from" ident [ "where" formula ] ";"
+```
+
+* **What is compiled.** The `where` formula, every `set` term that is more
+  than a literal or a `?`, and the query of `insert ... select` are
+  compiled by the verified compiler, as a query over the table, and so
+  accept exactly what a query accepts there (§3 above), with its
+  semantics: a row is updated or deleted when the condition is TRUE, not
+  UNKNOWN. The library numbers the rows in a column of its own,
+  `dbcert_row` (with `_` added while the table has one), which that
+  query reads, and which `select *` on the same table inside the
+  condition also sees.
+* **What is not.** Choosing the rows from that query's result, putting
+  the values in them, and the literals and `?` of `values` and `set`,
+  which dbcert checks against the column's type. A column `insert` does
+  not name is NULL. An integer there, literal or parameter, is held to
+  the ±2147483647 of literals in `dbcert.js` (§1), like any other, since
+  `dbcert.js` reads it (D35). A value of `values` cannot be an
+  expression: use `insert ... select`.
+* **Effect.** `tables.t` becomes a new array, with new objects for the
+  rows that change; the arrays and objects it replaces are left as they
+  were. `exec` returns the number of rows inserted, updated or deleted,
+  summed over its statements, unless it also runs a query.
+* **All or nothing.** The statements of a text run in order; if one
+  fails, the schema and `tables` are put back as they were before `exec`.
+* Not supported: `insert ... default values`, `returning`, `update ...
+  from`, aliases on the table, and constraints (`primary key`,
+  `references` and `not null` are parsed by `create table`, and not
+  enforced).
+
+| Statement | Message |
+|---|---|
+| `insert into t values (a + 1);` | `Syntax error at line 1, column 23, at "a". A value of INSERT ... VALUES is a literal or a ?; to compute values, use INSERT ... SELECT.` |
+| `insert into t (a) values ('1');` | `INSERT INTO t: column a is int, not '1'.` |
+| `insert into t values (1, 2);`, for 3 columns | `INSERT INTO t: row 1 of VALUES has 2 values, for 3 columns.` |
+| `update t set a = s;` | `UPDATE t: SET a = s gives text, but column a is int.` |
+| `update t set z = 1;` | `UPDATE t: table t has no column z.` |
+| `update t set a = ?;` with `['two']` | `UPDATE t: column a is int, not 'two' (parameter 1).` |
+| `delete t;` | `Syntax error at line 1, column 8, at "t". DELETE is followed by FROM and a table: delete from t where ...;` |
+| `delete from t where a = ;` | `Syntax error at line 1, column 25, at ";".` |
+| `UPDATE t SET a = 1;` | `Syntax error at line 1, column 1, at "UPDATE". Keywords are lower case in dbcert: write update.` |
 
 ## 4. Accepted, but not standard SQL
 

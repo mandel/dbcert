@@ -22,14 +22,18 @@
  * db.tables.t = [{ a: 1, s: 'x' }, { a: 2, s: null }];
  * db.exec('select s from t where a = ?;', [1]);   // [{ s: 'x' }]
  * db.exec('select b from ? where b > 1;', [[{ b: 1 }, { b: 2 }]]);  // [{ b: 2 }]
+ * db.exec('update t set a = a + 1 where s = ?;', ['x']);  // 1, the rows changed
  * ```
  *
  * Everything here is unverified glue around the compiler (DECISIONS
  * D43): it keeps the schema, checks rows against it, converts them to
- * and from the encoding the compiled code uses.  SQL text is read only by
- * dbcert.js: `parse` describes its statements and placeholders, and
- * `prepare` binds the parameters of one statement and compiles its query
- * with the verified compiler (D47).
+ * and from the encoding the compiled code uses, and applies what INSERT,
+ * UPDATE and DELETE do.  SQL text is read only by dbcert.js: `parse`
+ * describes its statements and placeholders, and `prepare` binds the
+ * parameters of one statement and compiles its query with the verified
+ * compiler (D47).  INSERT, UPDATE and DELETE are unverified (D46): the
+ * rows they change come from a compiled query, but this module changes
+ * `tables`.
  *
  * No I/O and no Node.js API: the same module runs in a browser, given
  * the compiler (a `<script src="dbcert.js">` defines it as the global
@@ -79,8 +83,14 @@ export type Tagged =
 /** A statement, ready to run, as `prepare` returns it.  `paramTables`
  *  names the table each table parameter is declared as, by the index of
  *  its `?`. */
-export type Prepared =
-  { kind: 'query'; query: Compiled } & { paramTables: { [index: string]: string } };
+export type Prepared = (
+  | { kind: 'query'; query: Compiled }
+  | { kind: 'rows'; table: string; rows: (number | string | boolean | null)[][] }
+  | { kind: 'insert'; table: string; targets: string[]; query: Compiled }
+  | { kind: 'update' | 'delete'; table: string; place: string;
+      fixed: [string, number | string | boolean | null][]; computed: [string, string][];
+      query: Compiled | null }
+) & { paramTables: { [index: string]: string } };
 
 /** What dbcert.js exports (src/extraction/dbcertJS.ml) that the library
  *  uses. */
@@ -95,8 +105,9 @@ export interface Options {
    *  is one (a browser that loaded dbcert.js), else, under Node.js,
    *  `../dbcert.js` next to this module. */
   compiler?: Compiler;
-  /** How `int` results come back: as `number` (the default), which is a
-   *  `RangeError` beyond ±(2^53 − 1), or as `bigint`. */
+  /** How `int` values come back, from queries and in the rows INSERT and
+   *  UPDATE write: as `number` (the default), which is a `RangeError`
+   *  beyond ±(2^53 − 1) for a query, or as `bigint`. */
   integers?: 'number' | 'bigint';
 }
 
@@ -325,8 +336,8 @@ function bind(at: Placeholder[], params: Parameter[] | undefined): Bound {
 /* A compiled query, loaded, and the result columns checked. */
 interface Loaded { query: Query; columns: Column[]; tables: Schema }
 
-/* A prepared statement with its query loaded. */
-type Ready = { plan: Prepared; query: Loaded };
+/* A prepared statement with its queries loaded. */
+type Ready = { plan: Prepared; query: Loaded | undefined };
 
 export class DBCert {
   /** The rows of each table, by name: plain objects, one property per
@@ -353,15 +364,22 @@ export class DBCert {
   }
 
   /**
-   * Runs SQL text: `create table` statements and at most one query, in
-   * order, with `?` placeholders for `params`: a value, or, in the place
-   * of a table (`from ?`), an array of rows, whose columns are told from
-   * the rows.  Declared tables are added to the schema, and get an empty
-   * `tables` entry if they have none.  Returns the query's rows, or
-   * without a query the number of tables declared.
+   * Runs SQL text: `create table` statements, at most one query, and
+   * `insert`, `update` and `delete` statements, in order, with `?`
+   * placeholders for `params`: a value, or, in the place of a table
+   * (`from ?`), an array of rows, whose columns are told from the rows.
+   * Declared tables are added to the schema, and get an empty `tables`
+   * entry if they have none.  Returns the query's rows; without a query,
+   * the number of rows that `insert`, `update` and `delete` changed, if
+   * there are any; else the number of tables declared.
    *
    * It runs all of the text or none of it: if a statement fails, the
-   * schema and `tables` are as they were before.
+   * schema and `tables` are as they were before.  `insert`, `update` and
+   * `delete` are unverified (DECISIONS D46): they put new arrays in
+   * `tables`, and new objects for the rows they change, and leave the
+   * arrays and rows they replace as they were.  The rows they change, and
+   * the values they compute, come from queries the verified compiler
+   * compiles.
    */
   exec(sql: string, params?: Parameter[]): Row[] | number {
     if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
@@ -378,7 +396,9 @@ export class DBCert {
     const bound = bind(at, params);
     return this.#atomically(() => {
       let rows: Row[] | undefined;
+      let changed = 0;
       let creates = 0;
+      let writes = 0;
       for (const [i, s] of statements.entries()) {
         if (s.kind === 'create') {
           creates++;
@@ -386,9 +406,14 @@ export class DBCert {
           continue;
         }
         const ready = this.#prepare(sql, i, this.#schema, bound.tagged);
-        rows = this.#objects(ready.query, ready.plan.paramTables, bound.rows);
+        if (ready.plan.kind === 'query') {
+          rows = this.#objects(ready.query!, ready.plan.paramTables, bound.rows);
+        } else {
+          writes++;
+          changed += this.#write(ready, bound.rows);
+        }
       }
-      return rows ?? creates;
+      return rows ?? (writes > 0 ? changed : creates);
     });
   }
 
@@ -409,7 +434,7 @@ export class DBCert {
     return (params?: Parameter[]) => {
       const bound = bind(at, params);
       const ready = this.#prepare(sql, 0, schema, bound.tagged);
-      return this.#objects(ready.query, ready.plan.paramTables, bound.rows);
+      return this.#objects(ready.query!, ready.plan.paramTables, bound.rows);
     };
   }
 
@@ -424,6 +449,7 @@ export class DBCert {
     const { params: at } = this.#onlyQuery(sql, 'precompile');
     if (at.length > 0) throw new SQLError('a precompiled query cannot take parameters');
     const plan = ok(this.#compiler.prepare(sql, 0, this.#schema, []));
+    if (plan.kind !== 'query') throw new Error('dbcert: prepare did not give a query');
     const { code, columns, tables } = plan.query;
     checkNames(columns);
     return moduleSource(code, this.#compiler.runtime) +
@@ -460,6 +486,9 @@ export class DBCert {
   /* The statements of a text that must be exactly one query. */
   #onlyQuery(sql: string, method: string): { params: Placeholder[] } {
     const { statements, params } = this.#parse(sql);
+    if (statements.some(s => s.kind === 'insert' || s.kind === 'update' || s.kind === 'delete')) {
+      throw new SQLError(method + ' takes a query; run INSERT, UPDATE and DELETE with exec');
+    }
     if (statements.some(s => s.kind === 'create')) {
       throw new SQLError(method + ' takes a query only; declare tables with exec');
     }
@@ -476,9 +505,16 @@ export class DBCert {
     let ready = this.#prepared.get(key);
     if (ready === undefined) {
       const plan = ok(this.#compiler.prepare(sql, i, schema, tagged));
-      const { code, columns, tables } = plan.query;
-      checkNames(columns);
-      ready = { plan, query: { query: loadQuery(code, this.#compiler.runtime), columns, tables } };
+      const compiled = plan.kind === 'rows' ? null : plan.query;
+      if (plan.kind === 'query') checkNames(plan.query.columns);
+      ready = {
+        plan,
+        query: compiled === null ? undefined : {
+          query: loadQuery(compiled.code, this.#compiler.runtime),
+          columns: compiled.columns,
+          tables: compiled.tables,
+        },
+      };
       remember(this.#prepared, key, ready);
     }
     return ready;
@@ -519,6 +555,74 @@ export class DBCert {
     this.tables[t] = rows;
   }
 
+  /* A value dbcert.js gives for column `c` of a table, as the library
+   * gives values back. */
+  #value(v: Value, c: ColumnDeclaration): Value {
+    return typeof v === 'number' && c.type === 'int' && this.#bigints ? BigInt(v) : v;
+  }
+
+  /* Runs an INSERT, UPDATE or DELETE (unverified, DECISIONS D46) as
+   * dbcert.js planned it; returns the number of rows it changed. */
+  #write({ plan, query }: Ready, given: Map<number, Row[]>): number {
+    if (plan.kind === 'query') throw new Error('dbcert: not a write');
+    const t = plan.table;
+    const columns = this.#schema[t];
+    const rows = arrayOfRows(t, this.tables[t]) as Row[];
+    const fresh = (values: Map<string, Value>): Row => {
+      const r: Row = {};
+      for (const c of columns) r[c.name] = values.has(c.name) ? this.#value(values.get(c.name)!, c) : null;
+      return r;
+    };
+
+    if (plan.kind === 'rows') {
+      const added = plan.rows.map(vs => fresh(new Map(columns.map((c, j) => [c.name, vs[j]]))));
+      this.#setRows(t, [...rows, ...added]);
+      return added.length;
+    }
+
+    if (plan.kind === 'insert') {
+      const result = this.#values(query!, plan.paramTables, given);
+      const added = result.map(vs => fresh(new Map(plan.targets.map((c, j) => [c, vs[j]]))));
+      this.#setRows(t, [...rows, ...added]);
+      return added.length;
+    }
+
+    // UPDATE and DELETE: the query, over the table with one more column,
+    // the place of each row, gives the rows to change and their computed
+    // values.  Without a query, every row changes.
+    let chosen: Map<number, Value[]> | undefined;
+    if (query !== undefined) {
+      const numbered = rows.map((r, i): Row => {
+        if (hasOwn(r, plan.place)) {
+          throw new TypeError('dbcert: row ' + i + ' of ' + t + ' has a column ' +
+                              JSON.stringify(plan.place) + ' that the table does not declare');
+        }
+        return { ...r, [plan.place]: i };
+      });
+      const at = query.columns.findIndex(c => c.name === plan.place);
+      const result = this.#values(query, plan.paramTables, given, { [t]: numbered });
+      chosen = new Map(result.map(vs => [Number(vs[at]), vs]));
+    }
+    const changes = (i: number) => chosen === undefined || chosen.has(i);
+    const count = chosen === undefined ? rows.length : chosen.size;
+
+    if (plan.kind === 'delete') {
+      this.#setRows(t, rows.filter((_r, i) => !changes(i)));
+      return count;
+    }
+    const column = (name: string) => columns.find(c => c.name === name)!;
+    const computed = plan.computed.map(([c, key]) =>
+      ({ c: column(c), at: query!.columns.findIndex(col => col.name === key) }));
+    this.#setRows(t, rows.map((r, i) => {
+      if (!changes(i)) return r;
+      const changed: Row = { ...r };
+      for (const [c, v] of plan.fixed) changed[c] = this.#value(v, column(c));
+      for (const { c, at } of computed) changed[c.name] = chosen!.get(i)![at];
+      return changed;
+    }));
+    return count;
+  }
+
   /* Runs a compiled query and gives its rows as objects. */
   #objects(loaded: Loaded, paramTables: { [index: string]: string },
            given: Map<number, Row[]>): Row[] {
@@ -533,11 +637,11 @@ export class DBCert {
    * checks, a table only when the query reads it: the compiled code reads
    * a table t as recDot(constants0, "t"), an own-property lookup.  The
    * rows of the table parameters are in `given`, by the index of their
-   * `?`.  Each result row is given as its values, in the order of the
-   * result columns. */
+   * `?`, and `instead` replaces rows of `tables`.  Each result row is
+   * given as its values, in the order of the result columns. */
   #values({ query, columns, tables }: Loaded, paramTables: { [index: string]: string },
-          given: Map<number, Row[]>): Value[][] {
-    const rowsOf: { [table: string]: unknown } = {};
+          given: Map<number, Row[]>, instead: { [table: string]: Row[] } = {}): Value[][] {
+    const rowsOf: { [table: string]: unknown } = { ...instead };
     for (const [i, name] of Object.entries(paramTables)) rowsOf[name] = given.get(Number(i));
     const encoded = new Map<string, unknown>();
     const read = (t: string): unknown => {
