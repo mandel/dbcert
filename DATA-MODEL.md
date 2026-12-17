@@ -246,6 +246,16 @@ D44). They used to be the typing pass's own words, an OCaml exception
 (`SQLAlg query is ill formed (case 1)`, `not translatable`). The algebra
 is still in the error for OCaml callers, and `dbcert -verbose` prints it.
 
+The differential tests (D52) found four refusals whose message does not
+name the construct yet; each is loud, and none changes a result:
+
+| Construct | Message |
+|---|---|
+| a table aliased by its own name: `from t t` (`from t` and `from t x` compile) | `dbcert cannot compile this query: the verified compiler's check well_formed_q refused it, ...` |
+| `null + e`, `null - e` and `-(null)` in the select list (`e + null` compiles, and all three do in a condition) | `dbcert cannot compile this query: the verified compiler's check is_translatable_q refused it, ...` |
+| a bare `null` in the select list, which the front end types as a boolean: `a in (select null ...)`, or a set operation with an integer column on the other side | `Unsupported: (a) IN (...), comparing integer with boolean. ...` |
+| the condition `true` right before a `)`: `(a = 7 or true)`, `in (select ... where true)`, `not (true)` (`(true or a = 7)` and a final `where true;` parse) | `Syntax error at line 2, column 37, at ")".`, from a conflict in SQLToNRACert's grammar (D51) |
+
 Mistakes in the query get the same treatment. Examples:
 
 | Query | Message |
@@ -336,6 +346,7 @@ means nothing tells the user.
 | `union` | keeps duplicates, like `union all` | removes duplicates | verified semantics | yes |
 | `intersect`, `except` | keep duplicates, like `intersect all` and `except all`: a row that is m times on the left and n times on the right is min(m, n) and max(0, m − n) times in the result; a NULL matches a NULL, as in SQL | remove duplicates | verified semantics: Q*cert's bag minimum and difference (`OpBagMin`, `OpBagDiff`) | yes |
 | `sum(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `sum` drops the NULLs, then adds what is left (`TnullATN.v`) | yes |
+| `(a, b) in (select ...)`, or `not in`, with a NULL in the tuple or in a row of the subquery | UNKNOWN against that row unless the two are identical, even when another column differs: `(1, 'a') not in (select null, 'b' ...)` is UNKNOWN, and drops the row | FALSE when a column differs, so `not in` keeps the row | verified semantics: `Sql_In` in SQLFormalSemantics (`Formula.v`) | yes |
 | `max(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `max` drops the NULLs, and the maximum of no integer is 0 (`TnullATN.v`, Q*cert's `bnummax`) | yes |
 
 Every query in this table was also run with its NULLs passed in the

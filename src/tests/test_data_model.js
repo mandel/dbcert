@@ -94,6 +94,14 @@ const cases = [
   ['3', 'select a from t where (a, b, s, f) in (select a, b, s, f from t);', [{ a: n(7) }]],
   ['3', 'select a, count(*) as c from t;', { error: 'Column a is selected next to an aggregate without GROUP BY' }],
   ['3', 'insert into t values (1, 2, \'x\', true);', { error: 'Unsupported: INSERT.' }],
+  // §3 Refused with a message that does not name the construct (D52)
+  ['3', 'select t.a as x from t t;', { error: 'well_formed_q refused it' }],
+  ['3', 'select null + a as x from t;', { error: 'is_translatable_q refused it' }],
+  ['3', 'select a - null as x from t where a = 7;', [{ x: null }]],
+  ['3', 'select a from t where a in (select null as z from t);', { error: 'comparing integer with boolean' }],
+  ['3', 'select a from t where a in (select b from t where true);', { error: 'Syntax error at line 2, column 55, at ")"' }],
+  ['3', 'select a from t where (a = 7 or true);', { error: 'Syntax error at line 2, column 37, at ")"' }],
+  ['3', 'select a from t where (true or a = 7);', [{ a: n(7) }, { a: n(3) }, { a: null }]],
   ['1', 'SELECT a FROM t;', { error: 'Keywords are lower case in dbcert: write select.' }],
   ['1', 'select a from t group  by a;', { error: 'Write group by with a single space' }],
   ['1', 'select a-1 as x from t;', { error: 'The lexer reads -1 as a negative number' }],
@@ -116,6 +124,7 @@ const cases = [
   ['4', 'select a from t intersect select a from t where a = 7;', [{ a: n(7) }]],
   ['4', 'select a, max(b) as x from t where a = 3 group by a;', [{ a: n(3), x: n(0) }]],
   ['4', 'select a from t group by a having max(b) = 0;', [{ a: n(3) }]],
+  ['4', 'select s from t where (a, s) not in (select b, s from t where a = 3);', []],
   // §3 Grammar: the precedence of the set operations (D51)
   ['3', 'select a from t except select a from t where a = 7 union select a from t where a = 7;',
         [{ a: n(3) }, { a: null }, { a: n(7) }]],

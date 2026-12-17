@@ -2085,3 +2085,90 @@ with parentheses; the differential tests, with chains of up to three
 operations, agree with SQLite; `test_data_model.js` 73 of 73; the other
 suites, including the corpus's golden code, unchanged. `.v` files
 touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D52. Differential tests against SQLite and alasql (Phase 5)
+
+**Problem.** The brief asks for differential tests: a few hundred
+`select`s, hand-written and generated, run on dbcert and on SQLite
+(better-sqlite3), and on alasql where its semantics agrees. Every
+mismatch is to be a glue bug or a documented difference, never patched
+in the results.
+
+**Decision.** `src/tests/test_differential.mjs`, with better-sqlite3
+12.11.1 (SQLite 3.53.2) and alasql 4.23.5 as development dependencies in
+`src/tests/package.json`, beside fast-check, outside the dbcert package;
+`make -C src test-differential` (`QUERIES=` generated queries, 300 by
+default, from `SEED=`).
+
+* **Queries.** 87 hand-written, and generated ones from a seeded
+  generator over DATA-MODEL §3: joins, subqueries in `from` and
+  correlated ones in conditions, `in` and `not in` on one or two
+  columns, `exists`, `any` and `all`, NULL literals and three-valued
+  logic, `+`, `-`, `*` and unary minus, `group by` and `having` with
+  `count`, `sum`, `avg` and `max`, and `union`, `intersect` and
+  `except`, chained up to three with SQL's parentheses and some
+  redundant ones. Of the 400 queries of one run, 104 have a set
+  operation (44 a chain), 92 a `group by`, 84 `any` or `all`. Every
+  column is qualified by a unique alias, so that scoping is not in
+  question. Each query runs on three databases: fixed tables with NULLs
+  in every column and duplicate rows, and random ones with and without
+  NULLs (the hand-written ones: fixed with and without NULLs, and empty).
+  About 60% of the comparisons have rows.
+* **Models.** Where dbcert differs from SQL, which DATA-MODEL §4
+  documents, SQLite runs a model of the query rather than the query:
+  `count(e)` becomes `count(*)`; `sum(e)` and `max(e)` become
+  `coalesce(..., 0)`; `avg(e)` becomes `coalesce(sum(e), 0) / count(*)`,
+  integer division rounding toward 0 as Coq's `Z.quot`; an aggregate
+  without `group by` gets `group by null having count(*) > 0`, so no
+  row over no input; `union` becomes `union all`; `intersect` and
+  `except` become their `all` forms, written with `row_number()`, NULLs
+  matching NULLs; `in` on a tuple becomes the verified semantics'
+  comparison (below). SQLite has no `any` and `all`, which are written
+  out with `exists`, keeping SQL's three-valued logic. The models come
+  from the documentation and the Coq definitions, never from dbcert's
+  output, and each names its §4 row.
+* **alasql** runs a query's SQLite model on the tables without NULLs,
+  unless the model uses what alasql does not share with SQL: integer
+  division, `row_number()`, the `case` over correlated `exists` of the
+  `any`/`all` and tuple-`in` models, `group by` a constant, or a NULL
+  literal (alasql's logic is two-valued: `not (a = null)` holds); nor
+  the `select * from (...)` around a chained set operation, inside which
+  alasql cannot see the enclosing query's columns. That leaves 212 of
+  the default run's comparisons.
+* The generator leaves out the four refusals below, so that a run tests
+  results rather than finding the same refusals again.
+
+**What they found.** No bug in dbcert's own glue: the library's
+encoding and decoding, the parameters and the marshalling agree with
+SQLite throughout. Everything else they found was outside it:
+
+* three bugs in Q*cert's JavaScript runtime, which made `intersect`
+  and `except` depend on the order of their input and drop or keep
+  duplicates wrongly, and `max` return the number 0; fixed upstream
+  (D50);
+* SQLToNRACert's parser grouping chains of set operations to the right;
+  fixed upstream (D51);
+* `(a, b) in (select ...)` with a NULL: the verified semantics
+  (`Sql_In` in SQLFormalSemantics' `Formula.v`) makes the comparison
+  with a row UNKNOWN when either side has a NULL and they are not
+  identical, even when another column already differs, where SQL makes
+  it FALSE; so `not in` drops rows SQL keeps. A semantic difference, now
+  a row of DATA-MODEL §4, and modelled;
+* `max` of a group that is NULL in every row is 0, a §4 row that was
+  missing (D50);
+* four refusals whose message does not name the construct, now in
+  DATA-MODEL §3: a table aliased by its own name (`from t t`, refused by
+  the verified `well_formed_q`); `null + e`, `null - e` and `-(null)` in
+  the select list (`is_translatable_q`); a bare `null` in the select
+  list, typed as a boolean; and the condition `true` right before a `)`,
+  a syntax error from a conflict in SQLToNRACert's grammar. All four are
+  loud. Better messages, and the grammar conflict, are left for later.
+
+**Checked.** With the patched runtime (D50) and front end (D51)
+installed: the default run, 87 hand-written and 300 generated queries,
+gives 1161 comparisons with SQLite, 724 of them with rows, and 212 with
+alasql, all equal, in about 35 s. Seeds 1 to 8, with 400 or 500
+generated queries each, also agree everywhere. `test_data_model.js` 81
+of 81 (8 new: the four refusals, two queries next to them that
+compile, and the tuple `in`). The other suites unchanged. `.v` files
+touched: 0. `Admitted` / `admit.`: 0 / 0.

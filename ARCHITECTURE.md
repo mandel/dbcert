@@ -391,7 +391,11 @@ the verified code):
    same with `test_compile_sql.ml` and runs it under Node.js, then
    `tests/test_dbcert_js.js`, `tests/test_data_model.js`, the library's
    `tests/test_lib.mjs`, and `tests/test_corpus.mjs`, which holds the
-   library to the golden files (D48).
+   library to the golden files (D48). Three more suites need the npm
+   development dependencies of `src/tests` (`npm ci --prefix tests`):
+   `make test-properties` runs the marshalling's property tests (D49) and
+   the runtime's against its Coq definitions (D50), and `make
+   test-differential` compares results with SQLite and alasql (D52).
 
 Dependencies of the JavaScript build: `str`, `unix` (through
 `java_service.ml` in qcert, which dbcert does not use), `calendar`, `uri` (and through it

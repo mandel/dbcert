@@ -4,6 +4,8 @@
   "description": "Development dependencies of dbcert's JavaScript tests (Phase 5); not the dbcert package.",
   "license": "Apache-2.0",
   "devDependencies": {
+    "alasql": "4.23.5",
+    "better-sqlite3": "12.11.1",
     "fast-check": "4.3.0"
   }
 }
