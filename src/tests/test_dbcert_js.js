@@ -226,6 +226,27 @@ async function main() {
     assert.deepStrictEqual(queryExec(q, db), [{ col: n(2), b: n(7) }]);
   });
 
+  // js_of_ocaml's own string conversions lose U+10FC00 to U+10FFFF going
+  // in and U+D7FF coming out; dbcert.js uses the engine's (DECISIONS D49).
+  check('text reaches the compiler and comes back unchanged, at the edges of the surrogates', () => {
+    for (const s of ['\uD7FF', '\u{10FC00}', '\u{10FFFF}', '\uE000', '\u{1F600}']) {
+      const r = dbcert.compile('create table t (s text);\nselect s from t where s = \'' + s + '\';');
+      assert.ok(r.ok.code.includes(s), JSON.stringify(s));
+      assert.strictEqual(dbcert.compileSQL('create table t (a int);\nselect a from t where a = \'' + s + '\';').error,
+                         "Unsupported: = between integer and text, in a = '" + s + "'. " +
+                         'dbcert compares values of the same type only.');
+    }
+  });
+
+  check('text with a lone surrogate is refused, not altered', () => {
+    for (const f of ['compileSQL', 'compile', 'declare']) {
+      assert.strictEqual(dbcert[f]('select \uD800;').error, f + ': the SQL is not well-formed Unicode: it has a lone surrogate');
+    }
+    assert.match(dbcert.prepare('create table t (a int);\nselect a from t where a = ?;', 1,
+                                { t: [{ name: 'a', type: 'int' }] }, [{ text: 'x\uDC00' }]).error,
+                 /parameter 1 is not well-formed Unicode/);
+  });
+
   console.log('\n' + checks + ' checks, 0 failures');
 }
 
