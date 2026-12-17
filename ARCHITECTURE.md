@@ -389,7 +389,9 @@ the verified code):
 7. `make js` compiles the same sources to bytecode, links them with
    `dbcertJS.ml` and runs js_of_ocaml → `dbcert.js`. `make test-js` does the
    same with `test_compile_sql.ml` and runs it under Node.js, then
-   `tests/test_dbcert_js.js`.
+   `tests/test_dbcert_js.js`, `tests/test_data_model.js`, the library's
+   `tests/test_lib.mjs`, and `tests/test_corpus.mjs`, which holds the
+   library to the golden files (D48).
 
 Dependencies of the JavaScript build: `str`, `unix` (through
 `java_service.ml` in qcert, which dbcert does not use), `calendar`, `uri` (and through it

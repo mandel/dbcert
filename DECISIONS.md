@@ -1899,3 +1899,39 @@ columns and a table parameter, a `delete` with no query) and its
 errors, and the command line's refusals; golden 8 of 8, unchanged.
 `make test-js`: 185, 39, 68 and `test_lib.mjs` 45 of 45.
 `.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D48. The corpus through the library (Phase 5)
+
+**Problem.** The brief asks for the `src/tests` corpus to be run through
+the library. The library's checks (D43) compared its rows with the 7
+golden `.run` files, but nothing held what it compiles to the command
+line's: a query could compile differently through `parse` and `prepare`
+(D47), or be refused with a different message, and only change results
+on data the corpus does not have. `unit.sql`, 58 queries with no
+database, was not run through the library at all.
+
+**Decision.** `src/tests/test_corpus.mjs`, run by `make test-js`,
+takes the 8 cases of `tests/run-golden.sh` and, for every query:
+
+* runs `parse` on the whole file and `prepare` on the query, against the
+  tables declared before it, as `DBCert.exec` does, and requires the
+  golden code (`golden/<case>[_<i>].js`) byte for byte, or, for a query
+  the command line refused, the same message as in `golden/<case>.out`;
+* for the 7 cases with a database, runs the query with `DBCert.exec` on
+  the database, given to the library as plain rows, and requires the
+  golden rows, compared as multisets of values (column names differ
+  where the old runtime guessed them, D37).
+
+The golden-rows check moves there from `test_lib.mjs`, which keeps to the
+library's behaviour.
+
+**What it shows.** The library, under js_of_ocaml, compiles every
+corpus query exactly as the native command line does; the binding of
+D47 changes nothing for a query without parameters; and the library's
+encoding of the input (typed NULLs, plain numbers) gives the rows the
+golden runs gave.
+
+**Checked.** 78 queries: 70 compile to the golden code, 8 are refused
+with the golden message; 20 run on a database with the golden rows.
+`test_lib.mjs` 38 of 38 (7 golden-rows checks moved out), the other
+suites unchanged.

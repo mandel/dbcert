@@ -75,7 +75,7 @@ Found on the way, not fixed (open items below): generated code grows
 exponentially with expression size, in both builds (D36); the native
 command line crashes on an integer literal beyond 2^62−1 (D35).
 
-## Phase 4 — Library API: follow-ups in progress
+## Phase 4 — Library API: done
 
 Pull requests into `next`, one per step.
 
@@ -85,8 +85,8 @@ Pull requests into `next`, one per step.
 | Result column names and the schema from the compiler | merged (#8) | `compile(sql)` in `dbcert.js`: `{ code, columns, tables }`; `queryExec(query, db, columns)` names columns as the query does, fixing the `_` mangling (D37, D42). |
 | The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | merged (#9) | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
 | Error messages that name the construct, for every refusal | merged (#10) | `src/extraction/sql_explain.ml` (D44): positions and hints for lexing and syntax errors, a missing `;` refused, the typing pass's exceptions and the verified checks' SQL-algebra dumps replaced by explanations in terms of the query. |
-| `?` in the place of a table (`from ?`), as in the brief's example | **PR** | Missed in #9 though Phase 4 was reported done (D45). Columns told from the rows. The grammar reads `?` ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2)); dbcert binds parameters in the parsed query, and the library never reads SQL text (D47). |
-| `insert`, `update`, `delete`, unverified | **PR** | The brief's DML, also missed in #9 (D46). The grammar reads them; `src/extraction/sql_prepare.ml` plans them, with `where`, computed `set` values and `insert ... select` as a query the verified compiler compiles; the library applies the plan in JavaScript; `exec` runs statements in order, all or nothing. |
+| `?` in the place of a table (`from ?`), as in the brief's example | merged (#11) | Missed in #9 though Phase 4 was reported done (D45). Columns told from the rows. The grammar reads `?` ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2)); dbcert binds parameters in the parsed query, and the library never reads SQL text (D47). |
+| `insert`, `update`, `delete`, unverified | merged (#12) | The brief's DML, also missed in #9 (D46). The grammar reads them; `src/extraction/sql_prepare.ml` plans them, with `where`, computed `set` values and `insert ... select` as a query the verified compiler compiles; the library applies the plan in JavaScript; `exec` runs statements in order, all or nothing. |
 
 ### Phase 4 numbers
 
@@ -101,6 +101,17 @@ Pull requests into `next`, one per step.
 | Library checks (`test_lib.mjs`) | 45 of 45, including agreement with all 7 golden `.run` files |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
+
+## Phase 5 — Tests and CI: in progress
+
+Pull requests into `next`, one per step.
+
+| Step | Status | Notes |
+|---|---|---|
+| The `src/tests` corpus through the library | **PR** | `src/tests/test_corpus.mjs` (D48): for each of the 78 corpus queries, `parse` and `prepare` give the command line's golden code byte for byte, or its golden refusal message (8); `DBCert.exec` gives the golden rows for the 20 with a database. The golden-rows check moves there from `test_lib.mjs`. |
+| Property tests for marshalling round-trips | to do | |
+| Differential tests against SQLite (better-sqlite3), and alasql where semantics agree | to do | |
+| GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | to do | |
 
 ## Phase 3 — Runtime and execution: done
 
