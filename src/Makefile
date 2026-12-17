@@ -199,7 +199,7 @@ clean: Makefile.coq
 
 # Generate _CoqProject and Makefile.coq
 Makefile.coq Makefile.coq.conf: _CoqProject $(FILES)
-	coq_makefile -f _CoqProject $(FILES) -o Makefile.coq INSTALLDEFAULTROOT = DBCert
+	rocq makefile -f _CoqProject $(FILES) -o Makefile.coq INSTALLDEFAULTROOT = DBCert
 
 _CoqProject: Makefile.conf _CoqProject.base
 	cp _CoqProject.base _CoqProject
