@@ -141,7 +141,7 @@ db.exec("select name from emp where name like 'A%';");
   ([DATA-MODEL.md](DATA-MODEL.md) §3). Queries mean what the verified semantics says, which differs from
   standard SQL in a few places (§4: `count(e)` counts NULLs, `union`
   keeps duplicates, ...).
-* Value parameters become SQL literals, so a query with parameters is
+* Value parameters become literals in the parsed query, so a query with parameters is
   compiled once per distinct set of values, and a query with a table
   parameter once per distinct set of its columns (compiled queries are
   cached). Integer
@@ -243,8 +243,9 @@ Everything around it is trusted, not proved:
   Q*cert's, which replace some Rocq definitions by OCaml code (DECISIONS
   D2, D26, D34);
 * the SQL front end, which lexes, parses and types SQL text into SQLCoq
-  (SQLToNRACert's `Sql_frontend`), and the marshalling in
-  `src/extraction/sql_compiler.ml`;
+  (SQLToNRACert's `Sql_frontend`), the binding of `?` parameters in the
+  parsed query (`src/extraction/sql_prepare.ml`, DECISIONS D47), and the
+  marshalling in `src/extraction/sql_compiler.ml`;
 * the OCaml compiler, and js_of_ocaml for `dbcert.js`;
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, the `DBCert` library (`src/lib/index.mts`), which

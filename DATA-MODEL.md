@@ -24,6 +24,7 @@ compile time rather than run it (§3, DECISIONS D41).
 | Floats | no float literal and no float column type. |
 | Strings | `'...'`, on one line, with the escapes `\'`, `\\`, `\n` and `\t`. SQL's `''` is not an escape. |
 | Comments | `--` to the end of the line. |
+| Placeholders | `?` is a token of its own outside strings and comments: a parameter (§3). |
 | Statements | each ends with `;`. A file holds any number of `create table` statements and queries; `compileSQL` takes exactly one query, after the `create table`s it is typed against. |
 
 ## 2. Databases and results
@@ -119,7 +120,7 @@ idents     ::= ident { "," ident }
 
 query      ::= expr ";"
 expr       ::= select from [ where ] [ group_by ]
-             | "table" ident
+             | "table" ( ident | "?" )
              | expr setop expr
              | "(" expr ")"
 setop      ::= "union" | "intersect" | "except"
@@ -130,10 +131,10 @@ term       ::= "(" term ")" | "-" term | term binop term
              | value | ident | ident "." ident
 binop      ::= "+" | "-" | "*" | "/" | "%" | "^"
 agg        ::= "count" | "sum" | "avg" | "max" | "min"
-value      ::= "null" | integer | string | "true" | "false"
+value      ::= "null" | integer | string | "true" | "false" | "?"
 
 from       ::= "from" from_item { "," from_item }
-from_item  ::= ident [ [ "as" ] ident [ "(" idents ")" ] ]
+from_item  ::= ( ident | "?" ) [ [ "as" ] ident [ "(" idents ")" ] ]
              | "(" expr ")" [ [ "as" ] ident [ "(" idents ")" ] ]
 where      ::= "where" formula
 group_by   ::= "group by" term { "," term } [ "having" formula ]
@@ -160,6 +161,13 @@ Precedence, loosest first: `or`, `and`, `not`, then `+ -`, `* / %`,
 aggregates, no `join` keyword (join by listing tables in `from`), no
 `is null`, no `between`, no `union all`, no bare boolean column as a
 condition (`where f` is a syntax error; `not like` too).
+
+A `?` is a placeholder for a parameter: for a value where a `value` may
+be, for a table after `from` and `table`. Only the library binds
+parameters (D45, D47); the compiler and the command line refuse a query
+with a `?`, naming its line and column. The grammar also reads `insert`,
+`update` and `delete`, which dbcert refuses (`Unsupported: UPDATE.
+dbcert compiles CREATE TABLE statements and queries only.`).
 
 ### Canonical SQL: what then compiles
 
@@ -244,6 +252,7 @@ Mistakes in the query get the same treatment. Examples:
 | `SELECT a FROM t;` | `Syntax error at line 1, column 1, at "SELECT". Keywords are lower case in dbcert: write select.` |
 | `select a from t limit 1;` | `Syntax error at line 1, column 23, at "1". dbcert does not support LIMIT.` |
 | `select a from t where s = 'x;` | `Lexing error at line 1, column 27: the string that starts there is not closed before the end of the line. ...` |
+| `select a from t where a = ?;`, to the compiler | `Unsupported: the parameter ? at line 1, column 27. dbcert compiles queries without parameters; the JavaScript library binds them.` |
 | `select a from u;` | `Unknown table u: no CREATE TABLE declares it.` |
 | `select c from t;` | `Unknown column c: no item of the FROM clause has it.` |
 | `select t.a from t as s;` | `t.a: table t is named s in the FROM clause, so write s.a.` |

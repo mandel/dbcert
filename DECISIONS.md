@@ -1678,37 +1678,36 @@ corrects that.
 
 **Decision.**
 
-* **Which `?` is a table** is decided by where it is, not by the value
-  passed. A `?` right after `from` or `table`, or after a `,` in a FROM
-  clause at the same depth of parentheses, is a table. The value must
-  then be an array of rows, and an array anywhere else is a
-  `TypeError` that says so. Deciding by position keeps a mistake (an
-  array for a value, a number for a table) a clear error rather than a
-  query the compiler then refuses in its own words.
-* **A tokenizer of dbcert's own, `src/lib/sql.mts`**, mirrors the
-  lexer's tokens (strings and their escapes, `-` in integers, `--`
-  comments) to find the placeholders. The character scan it replaces
-  could not tell `from ?` from `a = ?`. Phase 4's DML (next) uses it too.
+* **Which `?` is a table** is decided by the grammar, by where it is,
+  not by the value passed: a `?` where a table may be (`from ?`, `from
+  t, ?`, `table ?`) is a table, any other a value (D47). The value must
+  then be an array of rows, and an array anywhere else is a `TypeError`
+  that says so. Deciding by position keeps a mistake (an array for a
+  value, a number for a table) a clear error rather than a query the
+  compiler then refuses in its own words.
 * **The table's columns** are every property some row has, in order of
   first appearance, each typed by its non-null values: integers (numbers
   or bigints) `int`, strings `text`, booleans `bool`. A missing property
-  is NULL. Refused, as a `TypeError`:
-  - an empty array, or a column NULL in every row, since there is no
-    type to tell: the error says to declare the table instead;
-  - a column with values of two types, or a value of no SQL type;
-  - a column SQL cannot name (not an identifier, or a keyword).
-* **How it is run.** The `?` becomes a name, `dbcert_param_<n>`, with
-  `_` added while it clashes with a declared table. Its `create table`
-  goes in front of the query with the schema's, and its rows go to the
-  compiled code through the same encoding and checks as `db.tables`. It
-  is not declared and does not go in `db.tables`: it lives for one run.
+  is NULL. Refused:
+  - as a `TypeError`, an empty array, or a column NULL in every row,
+    since there is no type to tell (the error says to declare the table
+    instead), a column with values of two types, or a value of no SQL
+    type;
+  - as an `SQLError`, a column SQL cannot name (not an identifier, or a
+    keyword), which `dbcert.js` checks with the lexer:
+    `Parameter 1 has a column "my col", which SQL cannot name.`
+* **How it is run.** dbcert declares the table for the statement under a
+  name, `dbcert_param_<n>`, with `_` added while it clashes with a
+  declared table, and puts that name in the place of the `?` in the
+  parsed query. Its rows go to the compiled code through the same
+  encoding and checks as `db.tables`. It is not declared in the schema
+  and does not go in `db.tables`: it lives for one run.
 * **`compile`** with a table parameter only parses the query when it is
   called, and compiles it at each run. The columns are known only then,
   so the compiled form is cached per set of columns and values, like a
   query with values.
-* **Positions.** The library parses the caller's text with a table `?`
-  as `p` (and a value `?` as `0`, D44). A syntax error at a `?` names the
-  `?`, not the stand-in.
+* **Positions.** The `?` is a token of the grammar, so a syntax error at
+  one names it (`at "?"`), at its line and column in the caller's text.
 
 **What it does not change.** The query is compiled by the verified
 compiler like any other: a table parameter is, to it, a declared table.
@@ -1722,3 +1721,67 @@ parameter with a value parameter, `group by`, `table ?`, `in (select
 ... from ?)`, two table parameters joined, one next to a declared table,
 a missing property, the schema and `db.tables` left alone, statements
 across sets of columns, and each error.
+
+**First version, replaced.** The first version of this change found the
+`?` with a tokenizer of the library's own, `src/lib/sql.mts`, which
+mirrored the lexer's tokens, and substituted names and literals in the
+text. D47 replaced it.
+
+### D47. One grammar: parameters in the parser, binding on the AST (Phase 4, follow-up)
+
+**Problem.** D45, as first written, gave the library a tokenizer
+(`src/lib/sql.mts`) of its own, beside SQLToNRACert's lexer and parser;
+D46 was to add a DML parser over it. Parameters were found in the text
+and substituted as text. That is a second grammar of SQL to keep in
+step with the first, by hand: a change to the lexer (a new keyword, an escape) would have
+made the two disagree on what a statement is, silently. dbcert's
+maintainers also maintain SQLToNRACert, so the grammar can simply say
+what the library needs.
+
+**Decision.**
+
+* **SQLToNRACert's grammar owns the syntax**
+  ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2),
+  `upstream/sqltonracert-parameters-dml.patch`): `?` is a token, a value
+  (`VParam`), a table in FROM (`Basic_param`) or `table ?`
+  (`Sql_table_param`); `update`, `set` and `delete` are keywords; INSERT
+  takes `values` or a query; UPDATE and DELETE are statements. Each `?`
+  carries its byte offset, so parameters are numbered in text order
+  whatever order the parser reduces them in. Its translation to Coq
+  refuses all of these by name; no `.v` file changes. The same change
+  gives the grammar the DML of D46, which dbcert refuses until then.
+* **dbcert binds and plans on the AST** (`src/extraction/sql_prepare.ml`):
+  `bind` replaces each `VParam` by a value and each table `?` by the
+  name it is declared under. `dbcert_lib.ml` adds `parse` (the
+  statements of a text and its placeholders, with their lines and
+  columns) and `prepare` (one statement, against a schema, with its
+  parameters, compiled), and `dbcertJS.ml` exports both.
+* **The library never reads SQL text.** It calls `parse` and `prepare`,
+  tags each value parameter with its type for OCaml (`{ int: "42" }`,
+  `{ text }`, `{ bool }`, `null`), gives each table parameter as its
+  inferred columns, and applies what comes back. It caches parses by
+  text, and prepared statements by text, statement, schema and
+  parameters. `sql.mts`, the text substitution and the stand-ins put in
+  place of `?` for the compiler's check are gone; positions are the
+  parser's, in the caller's text.
+* **The command line and `compileSQL`** see the new syntax and refuse
+  it, naming it: `Unsupported: the parameter ? at line 2, column 27.
+  dbcert compiles queries without parameters; the JavaScript library
+  binds them.`, and `Unsupported: UPDATE. ...`.
+
+**Trust.** `bind` sits between the parser and the typing pass, as
+unverified as either: a mistake in it could put a wrong value in a
+query. It is a small, structural map over the AST, and the README lists
+it in the trusted base. They replace text substitution,
+which was in the trusted base too, and had to get string escapes and
+negative numbers right.
+
+**Changes a user can see.** A table-parameter column SQL cannot name is
+an `SQLError` (was a `TypeError`), since only the lexer can tell.
+
+**Checked.** `make test`: native 179 of 179, 7 of them new, on `parse`
+(statements, placeholder positions), `prepare` (a query with values, a
+table parameter, a column SQL cannot name, DML refused) and the command
+line's refusals; golden 8 of 8, unchanged. `make test-js`: 179, 39, 68
+and `test_lib.mjs` 37 of 37.
+`.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.

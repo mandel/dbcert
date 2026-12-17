@@ -344,12 +344,17 @@ await check('table parameters are checked', () => {
     [[[{ a: null }]], /column a of parameter 1 holds only nulls/],
     [[[{ a: 1 }, { a: 'x' }]], /column a of parameter 1 holds both int and text values/],
     [[5], /parameter 1 is in the place of a table, so it must be an array of rows, not 5/],
-    [[[{ 'my col': 1 }]], /parameter 1 has a column "my col", which SQL cannot name/],
-    [[[{ select: 1 }]], /parameter 1 has a column "select", which SQL cannot name/],
     [[[{ a: 1.5 }]], /column a of row 0 of parameter 1 is 1.5/],
     [[[7]], /row 0 of parameter 1 must be an object, not 7/],
   ]) {
     assert.throws(() => db.exec('select a from ?;', params), { name: 'TypeError', message }, String(params));
+  }
+  // Whether SQL can name a column is the grammar's to say.
+  for (const [params, message] of [
+    [[[{ 'my col': 1 }]], 'Parameter 1 has a column "my col", which SQL cannot name.'],
+    [[[{ select: 1 }]], 'Parameter 1 has a column "select", which SQL cannot name.'],
+  ]) {
+    assert.throws(() => db.exec('select a from ?;', params), { name: 'SQLError', message }, String(params));
   }
   assert.throws(() => db.exec('select a from ? where a = ?;', [[{ a: 1 }], [1]]),
                 { name: 'TypeError', message: /parameter 2 is an array, but its \? is not in the place of a table/ });
@@ -388,8 +393,8 @@ await check('precompile writes a module that load runs, without compiling', asyn
     // A database whose compiler cannot compile, nor give the runtime, runs it.
     const real = createRequire(import.meta.url)('../dbcert.js');
     const other = new DBCert({ compiler: {
-      compile() { throw new Error('compiled at run time'); },
-      declare: sql => real.declare(sql),
+      parse: sql => real.parse(sql),
+      prepare() { throw new Error('compiled at run time'); },
       runtime: null,
     } });
     other.exec('create table t (a int, b int, s text, f bool);');
