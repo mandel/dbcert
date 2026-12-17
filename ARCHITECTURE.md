@@ -25,7 +25,11 @@ inferred.
 SQL text
   │  (a) lexer/parser                 OCaml, unverified   [SQLToNRACert plugin]
   ▼
-Sql_ast.SQL_Create / SQL_Query
+Sql_ast.SQL_Create / SQL_Query  (and, for the library only, `?` and
+  │                                SQL_Insert / SQL_Update / SQL_Delete)
+  │  (a') bind `?`; plan DML as a     OCaml, unverified   [dbcert: src/extraction/sql_prepare.ml]
+  │       query over the table        (library only, D47)
+  ▼
   │  (b) name resolution + typing     OCaml, unverified   [SQLToNRACert plugin: ToCoq]
   ▼
 ToCoq.sql_query  (typed "SQLCoq" AST, OCaml side)
@@ -292,7 +296,9 @@ then `src/tests/run-golden.sh`.
 
 `src/extraction/dbcertJS.ml` is the entry point of the js_of_ocaml build
 (Phase 2, DECISIONS D35): it exports `compileSQL`, `compile` (Phase 4,
-D42: the code with the result's columns and the schema) and `runtime`. It
+D42: the code with the result's columns and the schema), `parse` and
+`prepare` (D47: the statements and placeholders of a text, and one
+statement bound and compiled, or planned) and `runtime`. It
 replaces a stale file of the same name from the initial import.
 `example.ml` is still stale (it references a `Compiler` module and an older
 `sql_query_to_js` signature and is not in `MLFILES`).
@@ -323,15 +329,19 @@ replaces a stale file of the same name from the initial import.
 
 `src/lib/index.mts` (Phase 4, D43), built with `tsc -p src/lib` into
 `index.mjs` and `index.d.mts`. The `DBCert` class holds the schema and the
-rows (`tables`). On each query it:
+rows (`tables`). It never reads SQL text itself (D47). On each text it:
 
-1. substitutes `?` parameters as SQL literals;
-2. calls `declare` (parse only) and `compile` of `dbcert.js`, with the
-   schema as CREATE TABLE text in front of the query;
+1. calls `parse` of `dbcert.js`, for the statements and their `?`;
+2. for each statement but `create table`, calls `prepare` with the
+   schema and the parameters, values tagged by type and table parameters
+   as their inferred columns; it gets back a compiled query, or for
+   INSERT, UPDATE and DELETE a plan (rows to add, or a compiled query
+   that picks the rows to change and computes their values);
 3. evaluates the code with `loadQuery`;
 4. passes a proxy as the database, which checks and encodes a table, with
    typed NULLs, only when the compiled code reads it (`recDot`);
-5. decodes the rows by the columns `compile` reports.
+5. decodes the rows by the columns `prepare` reports, and applies a
+   plan to `tables` (D46).
 
 It imports only `runtime/loader.mjs` (typed by `runtime/loader.d.mts`),
 not `queryExec.mjs`, whose encoding it replaces.
@@ -355,8 +365,8 @@ the verified code):
 | `qcert_lib`: `compiler/lib/*.ml`, `compiler/extraction/{util,logger,sexp,...}.ml`, `js_runtime.ml` | hand-written | no |
 | `Sql_frontend` (findlib `plugins_datacert.frontend`, D33): `Utils`, `Basics`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`, `Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser` | hand-written OCaml in SQLToNRACert, no Coq API; also packed in the plugin | no |
 | `plugins_datacert.cmxa`: `Utils_coq`, `Basics_coq`, `Sqlparser_coq`, `G_sql_parser` | hand-written Coq plugin in SQLToNRACert (only these need Coq's OCaml API) | no |
-| `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/sql_explain.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
-| `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts`, `src/lib/sql.mts`, `src/lib/dml.mts` | hand-written (dbcert) | no |
+| `src/extraction/sql_compiler.ml`, `src/extraction/sql_check.ml`, `src/extraction/sql_explain.ml`, `src/extraction/sql_prepare.ml`, `src/extraction/dbcert_lib.ml`, `src/extraction/dbcert.ml`, `src/extraction/dbcertJS.ml` | hand-written (dbcert) | no |
+| `src/runtime/queryExec.mjs`, `src/runtime/loader.mjs`, `src/dbcertRun.js`, `src/lib/index.mts` | hand-written (dbcert) | no |
 | `qcert/runtimes/javascript/qcert-runtime-*.js` | hand-written (qcert) | no |
 
 ## 3. Build graph (`src/Makefile`)
@@ -367,7 +377,7 @@ the verified code):
    `Qcert`, `SQLFS`, `SQLToNRACert`, `JsAst` and runs the extraction, producing
    `extraction/sql_query_to_js.ml{,i}`.
 3. `ocamlfind ocamlopt -rectypes -package calendar,uri,str,coq-qcert,...`
-   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `sql_check.ml`, `sql_explain.ml`, `js_runtime.ml`,
+   compiles `sql_query_to_js.ml`, `sql_compiler.ml`, `sql_check.ml`, `sql_explain.ml`, `sql_prepare.ml`, `js_runtime.ml`,
    `dbcert_lib.ml`, `dbcert.ml` with `-open Qcert_lib` and
    `-open Sql_frontend`.
 4. Link: `qcert_lib`, `coq-qcert.runtime.javascript` and

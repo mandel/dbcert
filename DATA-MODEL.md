@@ -24,6 +24,7 @@ compile time rather than run it (§3, DECISIONS D41).
 | Floats | no float literal and no float column type. |
 | Strings | `'...'`, on one line, with the escapes `\'`, `\\`, `\n` and `\t`. SQL's `''` is not an escape. |
 | Comments | `--` to the end of the line. |
+| Placeholders | `?` is a token of its own outside strings and comments: a parameter (§3). |
 | Statements | each ends with `;`. A file holds any number of `create table` statements and queries; `compileSQL` takes exactly one query, after the `create table`s it is typed against. The library's `exec` also runs `insert`, `update` and `delete` (§3, end). |
 
 ## 2. Databases and results
@@ -107,7 +108,7 @@ Read from SQLToNRACert's `sql_parser.mly`. Terminals in quotes; `[x]` is
 optional, `{x}` repeats zero or more times.
 
 ```
-statement  ::= create | query
+statement  ::= create | query | insert | update | delete
 create     ::= "create" "table" ident "(" col_or_key { "," col_or_key } ")" ";"
 col_or_key ::= ident type [ "not" "null" ] [ "primary" "key" ]
                  [ "references" ident [ "(" ident ")" ] ]
@@ -119,7 +120,7 @@ idents     ::= ident { "," ident }
 
 query      ::= expr ";"
 expr       ::= select from [ where ] [ group_by ]
-             | "table" ident
+             | "table" ( ident | "?" )
              | expr setop expr
              | "(" expr ")"
 setop      ::= "union" | "intersect" | "except"
@@ -130,10 +131,10 @@ term       ::= "(" term ")" | "-" term | term binop term
              | value | ident | ident "." ident
 binop      ::= "+" | "-" | "*" | "/" | "%" | "^"
 agg        ::= "count" | "sum" | "avg" | "max" | "min"
-value      ::= "null" | integer | string | "true" | "false"
+value      ::= "null" | integer | string | "true" | "false" | "?"
 
 from       ::= "from" from_item { "," from_item }
-from_item  ::= ident [ [ "as" ] ident [ "(" idents ")" ] ]
+from_item  ::= ( ident | "?" ) [ [ "as" ] ident [ "(" idents ")" ] ]
              | "(" expr ")" [ [ "as" ] ident [ "(" idents ")" ] ]
 where      ::= "where" formula
 group_by   ::= "group by" term { "," term } [ "having" formula ]
@@ -160,6 +161,12 @@ Precedence, loosest first: `or`, `and`, `not`, then `+ -`, `* / %`,
 aggregates, no `join` keyword (join by listing tables in `from`), no
 `is null`, no `between`, no `union all`, no bare boolean column as a
 condition (`where f` is a syntax error; `not like` too).
+
+A `?` is a placeholder for a parameter: for a value where a `value` may
+be, for a table after `from` and `table`. Only the library binds
+parameters (D45, D47); the compiler and the command line refuse a query
+with a `?`, naming its line and column. `insert`, `update` and `delete`
+are at the end of this section.
 
 ### Canonical SQL: what then compiles
 
@@ -244,6 +251,7 @@ Mistakes in the query get the same treatment. Examples:
 | `SELECT a FROM t;` | `Syntax error at line 1, column 1, at "SELECT". Keywords are lower case in dbcert: write select.` |
 | `select a from t limit 1;` | `Syntax error at line 1, column 23, at "1". dbcert does not support LIMIT.` |
 | `select a from t where s = 'x;` | `Lexing error at line 1, column 27: the string that starts there is not closed before the end of the line. ...` |
+| `select a from t where a = ?;`, to the compiler | `Unsupported: the parameter ? at line 1, column 27. dbcert compiles queries without parameters; the JavaScript library binds them.` |
 | `select a from u;` | `Unknown table u: no CREATE TABLE declares it.` |
 | `select c from t;` | `Unknown column c: no item of the FROM clause has it.` |
 | `select t.a from t as s;` | `t.a: table t is named s in the FROM clause, so write s.a.` |
@@ -257,15 +265,16 @@ schema it puts in front of it.
 
 ### INSERT, UPDATE and DELETE, in the library only
 
-The `DBCert` library's `exec` runs these itself, in JavaScript: they are
-not verified (DECISIONS D46). The compiler and the command line refuse
-them.
+The grammar reads them, dbcert plans them in OCaml, and the `DBCert`
+library's `exec` applies the plan in JavaScript: they are not verified
+(DECISIONS D46). The compiler and the command line refuse them
+(`Unsupported: UPDATE. dbcert compiles CREATE TABLE statements and
+queries only.`).
 
 ```
 insert     ::= "insert" "into" ident [ "(" idents ")" ]
                ( "values" row { "," row } | expr ) ";"
-row        ::= "(" simple { "," simple } ")"
-simple     ::= value | "?"
+row        ::= "(" value { "," value } ")"
 update     ::= "update" ident "set" ident "=" term { "," ident "=" term }
                [ "where" formula ] ";"
 delete     ::= "delete" "from" ident [ "where" formula ] ";"
@@ -282,11 +291,11 @@ delete     ::= "delete" "from" ident [ "where" formula ] ";"
   condition also sees.
 * **What is not.** Choosing the rows from that query's result, putting
   the values in them, and the literals and `?` of `values` and `set`,
-  which are checked against the column's type. A column `insert` does
-  not name is NULL. An integer there is not held to the ±2147483647 of
-  literals in `dbcert.js` (§1), since the compiler does not read it; one
-  in a compiled part is. A value of `values` cannot be an expression: use
-  `insert ... select`.
+  which dbcert checks against the column's type. A column `insert` does
+  not name is NULL. An integer there, literal or parameter, is held to
+  the ±2147483647 of literals in `dbcert.js` (§1), like any other, since
+  `dbcert.js` reads it (D35). A value of `values` cannot be an
+  expression: use `insert ... select`.
 * **Effect.** `tables.t` becomes a new array, with new objects for the
   rows that change; the arrays and objects it replaces are left as they
   were. `exec` returns the number of rows inserted, updated or deleted,
@@ -305,6 +314,8 @@ delete     ::= "delete" "from" ident [ "where" formula ] ";"
 | `insert into t values (1, 2);`, for 3 columns | `INSERT INTO t: row 1 of VALUES has 2 values, for 3 columns.` |
 | `update t set a = s;` | `UPDATE t: SET a = s gives text, but column a is int.` |
 | `update t set z = 1;` | `UPDATE t: table t has no column z.` |
+| `update t set a = ?;` with `['two']` | `UPDATE t: column a is int, not 'two' (parameter 1).` |
+| `delete t;` | `Syntax error at line 1, column 8, at "t". DELETE is followed by FROM and a table: delete from t where ...;` |
 | `delete from t where a = ;` | `Syntax error at line 1, column 25, at ";".` |
 | `UPDATE t SET a = 1;` | `Syntax error at line 1, column 1, at "UPDATE". Keywords are lower case in dbcert: write update.` |
 

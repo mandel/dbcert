@@ -68,8 +68,8 @@ let keywords =
     "distinct"; "exists"; "from"; "group"; "having"; "in"; "like"; "max";
     "min"; "not"; "or"; "order"; "select"; "sum"; "table"; "true"; "false";
     "where"; "union"; "intersect"; "except"; "null"; "insert"; "into";
-    "values"; "integer"; "int"; "text"; "varchar"; "boolean"; "bool";
-    "primary"; "foreign"; "key"; "references"; "by" ]
+    "values"; "update"; "set"; "delete"; "integer"; "int"; "text"; "varchar";
+    "boolean"; "bool"; "primary"; "foreign"; "key"; "references"; "by" ]
 
 (* Words of SQL that dbcert's grammar does not have, read as column names
    by the lexer and so first noticed as a syntax error. *)
@@ -144,6 +144,14 @@ let syntax_error text ~statement ~previous start stop =
     | None when token = ";" && has_word text statement start "select"
                 && not (has_word text statement start "from") ->
         Some "A SELECT needs a FROM clause."
+    | None when (match previous with
+                 | Some (pstart, pstop) -> token_text text pstart pstop = "delete"
+                 | None -> false) ->
+        Some "DELETE is followed by FROM and a table: delete from t where ...;"
+    | None when has_word text statement start "insert" && has_word text statement start "values"
+                && not (List.mem token [ ","; "("; ")"; ";" ]) ->
+        Some "A value of INSERT ... VALUES is a literal or a ?; to compute values, \
+              use INSERT ... SELECT."
     | None ->
         (match previous with
          | Some (pstart, pstop) ->
@@ -219,11 +227,15 @@ let names l = String.concat ", " l
 
 let plural n word = Printf.sprintf "%d %s%s" n word (if n = 1 then "" else "s")
 
+(* The queries explained here have their parameters bound
+   ([Sql_prepare.bind]): [Sql_table_param] and [Basic_param] do not occur
+   in them, and are only matched to keep the functions total. *)
 let rec output_columns (tables : tables) = function
   | Sql_table r ->
       (match tables r with
        | Some cs -> List.map (fun (c, _) -> Named c) cs
        | None -> [])
+  | Sql_table_param _ -> []
   | Sql_set (_, q1, _) -> output_columns tables q1
   | Sql_select (_, Select_list l, _, _, _) ->
       List.map
@@ -251,7 +263,7 @@ and source_of tables = function
        | Some (x, l) ->
            Some { name = x; alias = true; base = Some v
                 ; columns = List.map (fun c -> Named c) l })
-  | Subquery _ -> None
+  | Subquery _ | Basic_param _ -> None
   | Renquery (q, x, []) ->
       Some { name = x; alias = true; base = None; columns = output_columns tables q }
   | Renquery (_, x, l) ->
@@ -398,6 +410,7 @@ let rec check_query stage tables all_tables chain q =
   | Sql_table r ->
       if tables r = None then
         found "Unknown table %s: no CREATE TABLE declares it." r
+  | Sql_table_param _ -> ()
   | Sql_set (op, q1, q2) ->
       check_query stage tables all_tables chain q1;
       check_query stage tables all_tables chain q2;
@@ -462,6 +475,7 @@ and check_from_item stage tables all_tables chain = function
                   x (names l) (plural (List.length l) "column") v (List.length cs)
                   (names (List.map fst cs))
             | _ -> ()))
+  | Basic_param _ -> ()
   | Subquery _ ->
       found "A subquery in FROM needs a name: (select ...) as x, or (select ...) \
              as x(a, b) to name its columns too."

@@ -172,7 +172,7 @@ let check_explain_quiet_sql ?(must_compile = false) case sql =
     | Sql_ast.SQL_Create (t, (cols, _)) ->
         Hashtbl.replace tables t cols; names := !names @ [ t ]; parse acc
     | Sql_ast.SQL_Query q -> parse (q :: acc)
-    | Sql_ast.SQL_Insert _ -> parse acc
+    | Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _ -> parse acc
     | exception Sql_lexer.Eof -> List.rev acc
   in
   let queries = parse [] in
@@ -226,6 +226,88 @@ let check_explain_quiet_shapes () =
      select x, count(*) as n from (select a + 1 as x from t) s group by x;\n\
      select a as x, b as y from t;\n"
 
+(* Statements one at a time, as the JavaScript library runs them: [parse]
+   numbers the placeholders across the text, and [prepare] binds them and
+   plans INSERT, UPDATE and DELETE (DECISIONS D47). *)
+let check_prepare () =
+  let open Dbcert_lib in
+  let schema = [ { table_name = "t"; table_columns = [ ("a", Int); ("s", Text) ] } ] in
+  let sql =
+    "create table u (b int);\n\
+     select a from t where a > ? and s = ?;\n\
+     insert into t (s) values (?), ('x');\n\
+     update t set a = a + 1, s = null where a in (select b from ?);\n\
+     delete from t;\n"
+  in
+  let params =
+    [| Value (Basics.VInt 1); Value (Basics.VString "it's"); Value (Basics.VString "p")
+     ; Table [ ("b", Int) ] |]
+  in
+  (match parse sql with
+   | Ok ([ Create _; Query; Insert "t"; Update "t"; Delete "t" ], ps)
+     when List.map (fun p -> (p.table_param, p.line, p.column)) ps
+          = [ (false, 2, 27); (false, 2, 37); (false, 3, 27); (true, 4, 60) ] ->
+       ok "parse describes the statements and numbers the placeholders"
+   | Ok (_, ps) ->
+       fail "parse: unexpected description, placeholders %s"
+         (String.concat " " (List.map (fun p -> Printf.sprintf "(%b,%d,%d)" p.table_param p.line p.column) ps))
+   | Error e -> fail "parse: %s" (string_of_error e));
+  let prepared i =
+    match prepare sql i schema params with
+    | Ok (p, _) -> Some p
+    | Error e -> fail "prepare %d: %s" i (string_of_error e); None
+  in
+  (match prepared 1 with
+   | Some (Run_query c) when c.result_columns <> [] -> ok "prepare binds the values of a query"
+   | _ -> fail "prepare 1");
+  (match prepared 2 with
+   | Some (Insert_rows ("t", [ [ Basics.VNull; Basics.VString "p" ]; [ Basics.VNull; Basics.VString "x" ] ])) ->
+       ok "prepare gives INSERT ... VALUES as whole rows, NULL where not named"
+   | _ -> fail "prepare 2");
+  (match prepare sql 3 schema params with
+   | Ok (Change { delete = false; fixed = [ ("s", Basics.VNull) ]; computed = [ ("a", "dbcert_set_1") ]
+                ; query = Some c; place = "dbcert_row"; _ }, [ (3, "dbcert_param_4") ])
+     when List.map (fun col -> col.name) c.result_columns = [ "dbcert_row"; "dbcert_set_1" ] ->
+       ok "prepare plans UPDATE as a compiled query, with a table parameter"
+   | Ok _ -> fail "prepare 3: unexpected plan"
+   | Error e -> fail "prepare 3: %s" (string_of_error e));
+  (match prepare "select b from ? where b > ?;" 0 schema [| Table [ ("b", Int) ]; Value (Basics.VInt 1) |] with
+   | Ok (Run_query c, [ (0, "dbcert_param_1") ])
+     when List.exists (fun (t : table) -> t.table_name = "dbcert_param_1") c.tables ->
+       ok "prepare declares a table parameter under a name of its own"
+   | Ok _ -> fail "prepare: unexpected table parameter"
+   | Error e -> fail "prepare, table parameter: %s" (string_of_error e));
+  (match prepare "select b from ?;" 0 schema [| Table [ ("my col", Int) ] |] with
+   | Error e when string_of_error e = "Parameter 1 has a column \"my col\", which SQL cannot name." ->
+       ok "prepare refuses a column SQL cannot name"
+   | _ -> fail "prepare and a column SQL cannot name");
+  (match prepared 4 with
+   | Some (Change { delete = true; query = None; _ }) -> ok "prepare: DELETE without WHERE compiles nothing"
+   | _ -> fail "prepare 4");
+  let refused what sql expected =
+    match prepare sql 0 schema [||] with
+    | Error e when string_of_error e = expected -> ok "prepare refuses %s" what
+    | Error e -> fail "prepare, %s: %s" what (string_of_error e)
+    | Ok _ -> fail "prepare accepts %s" what
+  in
+  refused "a value of the wrong type" "insert into t values (1, 2);"
+    "INSERT INTO t: column s is text, not 2.";
+  refused "a computed value of the wrong type" "update t set a = s;"
+    "UPDATE t: SET a = s gives text, but column a is int.";
+  refused "an unknown column" "update t set z = 1;" "UPDATE t: table t has no column z.";
+  refused "an unknown table" "delete from v;" "Unknown table v: no CREATE TABLE declares it.";
+  (match compile_sql "create table t (a int);\nselect a from t where a = ?;" with
+   | Error e when string_of_error e
+                  = "Unsupported: the parameter ? at line 2, column 27. dbcert compiles \
+                     queries without parameters; the JavaScript library binds them." ->
+       ok "compile_sql refuses a query with a parameter"
+   | _ -> fail "compile_sql and a parameter");
+  match compile_all "create table t (a int);\nupdate t set a = 1;" with
+  | Error e when string_of_error e
+                 = "Unsupported: UPDATE. dbcert compiles CREATE TABLE statements and queries only." ->
+      ok "compile_all refuses UPDATE"
+  | _ -> fail "compile_all and UPDATE"
+
 let cases =
   [ "simple_org1", "tests/simple/org1.sql"
   ; "simple_org2", "tests/simple/org2.sql"
@@ -244,5 +326,6 @@ let () =
   check_compile_sql ();
   check_repeatable ();
   check_integer_literals ();
+  check_prepare ();
   Printf.printf "\n%d checks, %d failures\n" !checks !failures;
   exit (if !failures = 0 then 0 else 1)

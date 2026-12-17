@@ -1,7 +1,3 @@
-# Built by tsc from index.mts, sql.mts and dml.mts (make -C src lib)
+# Built by tsc from index.mts (make -C src lib)
 index.mjs
 index.d.mts
-sql.mjs
-sql.d.mts
-dml.mjs
-dml.d.mts

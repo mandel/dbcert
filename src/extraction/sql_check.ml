@@ -104,6 +104,7 @@ let rec type_of_funterm = function
   | F_Constant (VString _) -> Some TString
   | F_Constant (VBool _) -> Some TBool
   | F_Constant (VFloat _) -> Some TDouble
+  | F_Constant (VParam _) -> failwith "Sql_check: unbound parameter"
   | F_Dot (_, t) -> Some t
   | F_Expr (s, l) as f ->
       check_symbol s (List.map type_of_funterm l) (sql_of_funterm f)

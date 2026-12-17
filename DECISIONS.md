@@ -1678,37 +1678,36 @@ corrects that.
 
 **Decision.**
 
-* **Which `?` is a table** is decided by where it is, not by the value
-  passed. A `?` right after `from` or `table`, or after a `,` in a FROM
-  clause at the same depth of parentheses, is a table. The value must
-  then be an array of rows, and an array anywhere else is a
-  `TypeError` that says so. Deciding by position keeps a mistake (an
-  array for a value, a number for a table) a clear error rather than a
-  query the compiler then refuses in its own words.
-* **A tokenizer of dbcert's own, `src/lib/sql.mts`**, mirrors the
-  lexer's tokens (strings and their escapes, `-` in integers, `--`
-  comments) to find the placeholders. The character scan it replaces
-  could not tell `from ?` from `a = ?`. Phase 4's DML (next) uses it too.
+* **Which `?` is a table** is decided by the grammar, by where it is,
+  not by the value passed: a `?` where a table may be (`from ?`, `from
+  t, ?`, `table ?`) is a table, any other a value (D47). The value must
+  then be an array of rows, and an array anywhere else is a `TypeError`
+  that says so. Deciding by position keeps a mistake (an array for a
+  value, a number for a table) a clear error rather than a query the
+  compiler then refuses in its own words.
 * **The table's columns** are every property some row has, in order of
   first appearance, each typed by its non-null values: integers (numbers
   or bigints) `int`, strings `text`, booleans `bool`. A missing property
-  is NULL. Refused, as a `TypeError`:
-  - an empty array, or a column NULL in every row, since there is no
-    type to tell: the error says to declare the table instead;
-  - a column with values of two types, or a value of no SQL type;
-  - a column SQL cannot name (not an identifier, or a keyword).
-* **How it is run.** The `?` becomes a name, `dbcert_param_<n>`, with
-  `_` added while it clashes with a declared table. Its `create table`
-  goes in front of the query with the schema's, and its rows go to the
-  compiled code through the same encoding and checks as `db.tables`. It
-  is not declared and does not go in `db.tables`: it lives for one run.
+  is NULL. Refused:
+  - as a `TypeError`, an empty array, or a column NULL in every row,
+    since there is no type to tell (the error says to declare the table
+    instead), a column with values of two types, or a value of no SQL
+    type;
+  - as an `SQLError`, a column SQL cannot name (not an identifier, or a
+    keyword), which `dbcert.js` checks with the lexer:
+    `Parameter 1 has a column "my col", which SQL cannot name.`
+* **How it is run.** dbcert declares the table for the statement under a
+  name, `dbcert_param_<n>`, with `_` added while it clashes with a
+  declared table, and puts that name in the place of the `?` in the
+  parsed query. Its rows go to the compiled code through the same
+  encoding and checks as `db.tables`. It is not declared in the schema
+  and does not go in `db.tables`: it lives for one run.
 * **`compile`** with a table parameter only parses the query when it is
   called, and compiles it at each run. The columns are known only then,
   so the compiled form is cached per set of columns and values, like a
   query with values.
-* **Positions.** The library parses the caller's text with a table `?`
-  as `p` (and a value `?` as `0`, D44). A syntax error at a `?` names the
-  `?`, not the stand-in.
+* **Positions.** The `?` is a token of the grammar, so a syntax error at
+  one names it (`at "?"`), at its line and column in the caller's text.
 
 **What it does not change.** The query is compiled by the verified
 compiler like any other: a table parameter is, to it, a declared table.
@@ -1723,6 +1722,11 @@ parameter with a value parameter, `group by`, `table ?`, `in (select
 a missing property, the schema and `db.tables` left alone, statements
 across sets of columns, and each error.
 
+**First version, replaced.** The first version of this change found the
+`?` with a tokenizer of the library's own, `src/lib/sql.mts`, which
+mirrored the lexer's tokens, and substituted names and literals in the
+text. D47 replaced it.
+
 ### D46. INSERT, UPDATE and DELETE, unverified (Phase 4, follow-up)
 
 **Problem.** The brief asks for "CREATE TABLE / INSERT / UPDATE / DELETE
@@ -1732,37 +1736,48 @@ goes through the verified path." D43 did CREATE TABLE only: `insert` got
 
 **Decision.**
 
-* **A parser of the library's own**, `src/lib/dml.mts`, over the tokens
-  of `sql.mts` (D45). It reads the shape of the statement only: the
-  table, the columns, the literals and `?` of `values` and `set`. The
-  `where` condition, a `set` value that is more than a literal or `?`,
-  and the query of `insert ... select` are kept as slices of the
-  caller's text. A statement is DML when it starts with `insert`,
-  `update` or `delete` in lower case, like the compiler's keywords.
+* **The grammar reads them**, not a parser of the library's own (D47):
+  SQLToNRACert's parser now has `insert ... values`, `insert ...
+  select`, `update ... set ... [where]` and `delete from ... [where]`.
+  This departs from the brief's "tiny parser" in JavaScript, for one
+  grammar of SQL rather than two; the part the brief wants unverified
+  still is.
+* **dbcert plans them**, in OCaml (`src/extraction/sql_prepare.ml`,
+  `plan`), and `dbcert.js` returns the plan to the library (`prepare`):
+  - `insert ... values`: whole rows, in the order of the table's
+    columns, NULL in those the statement does not name, each literal and
+    parameter checked against its column's type;
+  - `insert ... select`: the query, compiled, and the columns its result
+    columns go to, checked to match in number and type;
+  - `update` and `delete`: a query, compiled, that picks the rows to
+    change and computes their new values, and the values to store that
+    are literals or parameters.
 * **Conditions and expressions go through the verified compiler.** For
-  `update t set a = e where c`, the library compiles `select dbcert_row,
+  `update t set a = e where c`, the plan's query is `select dbcert_row,
   e as dbcert_set_1 from t where c;`, over `t` with one more `int`
   column, `dbcert_row`, holding each row's place (with `_` added while
-  `t` has such a column). The rows the query returns are the rows to
-  change, and its columns their new values. `delete` is the same
-  without the values; `insert ... select` runs its query as it is. So
-  which rows a condition selects, and with what three-valued logic, is
-  the verified semantics', and `where`, `set` and the query accept what
-  a query accepts there. Evaluating them in JavaScript would have been a
-  second, unverified semantics of the same expressions.
+  `t` has such a column). dbcert builds it as an AST from the parsed
+  statement, so no SQL text is generated. The rows the query returns
+  are the rows to change, and its columns their new values. `delete` is
+  the same without the values; with no `where` and nothing computed
+  there is no query, and every row changes. So which rows a condition
+  selects, and with what three-valued logic, is the verified
+  semantics', and `where`, `set` and the query accept what a query
+  accepts there. Evaluating them in JavaScript would have been a second,
+  unverified semantics of the same expressions.
   - Rejected: giving the numbered copy a fresh name and the alias `t`
     (`from dbcert_target t`). The front end then types a subquery's
     `from t` with the alias's columns, and the verified compiler refuses
     `delete from t where a in (select a from t ...)`. With the numbered
     table under its own name, such a subquery sees the extra column too,
     which only `select *` there can notice; DATA-MODEL §3 says so.
-* **What is plain JavaScript, and trusted.** Picking the rows by
-  `dbcert_row`, storing the values, and the literals and parameters of
-  `values` and `set`, checked against the column's type: a mismatch is
-  an `SQLError` naming the statement and column, as the compiler's type
-  errors are, and a value that is no SQL value at all is a `TypeError`,
-  as for queries. A literal integer is stored as a number when it is
-  safe, else as a bigint, and as a bigint under `integers: 'bigint'`.
+* **What is unverified, and trusted.** The plan (`sql_prepare.ml`), and,
+  in the library, picking the rows by `dbcert_row` and storing the
+  values. A type mismatch is an `SQLError` naming the statement and
+  column, as the compiler's type errors are (`INSERT INTO t: column a is
+  int, not '1'.`); a value that is no SQL value at all is a `TypeError`,
+  as for queries. Integers written follow the `integers` option: numbers
+  by default, bigints under `integers: 'bigint'`.
 * **New arrays, not mutation.** A statement puts a new array in
   `tables.t`, with new objects for the rows it changes. The caller's
   arrays and rows are never written to. This also makes `exec` all or
@@ -1772,34 +1787,33 @@ goes through the verified path." D43 did CREATE TABLE only: `insert` got
   text, then compile its query against all of them. It now runs the
   statements one after the other, so that `create table u ...; insert
   into u ...; select ... from u;` works; a query sees the tables
-  declared before it. The compiler still checks the whole text first,
-  the DML blanked out (spaces, line ends kept), so that a syntax error
-  anywhere stops the text before anything runs, at the right line and
-  column.
-* **Positions.** A syntax or lexing error in a slice is reported at its
-  place in the caller's text, not in the query the library made. Lexing
-  errors elsewhere in the statement (an unclosed string, a character the
-  lexer does not know) are found by the library, in the compiler's
-  words, since the compiler never sees that text. One in the
-  library's glue (`1 +` before ` as dbcert_set_1`) is reported at what
-  the caller wrote there instead (the `where` or `;` after the `1 +`).
+  declared before it. `dbcert.js` parses the whole text first, so that
+  a syntax error anywhere stops it before anything runs.
 * **What `exec` returns.** The query's rows if it runs one; else the
   number of rows inserted, updated and deleted, summed; else the number
   of tables declared, as before. `compile` and `precompile` take
-  queries only, and say to use `exec`.
-* `UPDATE` and `DELETE` in upper case get the hint the compiler gives
-  for `INSERT` and `SELECT`: keywords are lower case.
+  queries only, and say to use `exec`. The compiler and the command line
+  refuse DML: `Unsupported: UPDATE. dbcert compiles CREATE TABLE
+  statements and queries only.`
+* **Hints.** Two syntax errors get a hint of their own in
+  `sql_explain.ml`: an expression in `values` (use `insert ... select`)
+  and `delete t` (`delete from t`). `UPDATE` and `DELETE` in upper case
+  get the hint every keyword gets: keywords are lower case.
 
-**What it does not change.** No OCaml and no `.v` file. The compiler and
-the command line still refuse `insert` (`Unsupported: INSERT`). The
-verified compiler compiles every query the library runs, those it makes
-for DML included; the DML glue is in the trusted base, and the README
-lists it there.
+**What it does not change.** No `.v` file. The verified compiler
+compiles every query the library runs, those planned for DML included;
+the plan and its application are in the trusted base, and the README
+lists them there.
 
 **Limits.** `set f = a > 1` cannot be written: the grammar has no
 boolean-valued terms, only conditions. No constraints are enforced (the
 `primary key`, `references` and `not null` that `create table` parses
-included), no `returning`, no aliases on the table.
+included), no `returning`, no aliases on the table. Integer literals in
+`values`, and integer parameters, are held to ±2147483647, since
+`dbcert.js` reads them into 32-bit OCaml integers (D35); larger integers
+can only come in through `db.tables`. The first version of this change,
+which read `values` in JavaScript, did not have that limit; fixing D35
+removes it.
 
 **Checked.** `test_lib.mjs`, 8 new checks (45). They cover literals of
 each type, negative integers, string escapes, a column list with the
@@ -1809,4 +1823,79 @@ rows, `delete` with a subquery on the same table and with a table
 parameter, the order of statements, rollback of a `create table`, an
 `insert` and an `update` when a later query fails, a table with its own
 `dbcert_row` column, bigints, and each error with its message and
-position. The README example runs as written.
+position. `test_compile_sql.ml` checks the plans themselves (D47). The
+README example runs as written.
+
+**First version, replaced.** The first version of this change parsed
+DML in the library (`src/lib/dml.mts`) and built the queries as SQL
+text from slices of the caller's, mapping error positions back. D47
+replaced it.
+
+### D47. One grammar: parameters and DML in the parser, binding on the AST (Phase 4, follow-up)
+
+**Problem.** D45 and D46, as first written, gave the library a tokenizer
+(`src/lib/sql.mts`, 225 lines) and a DML parser (`src/lib/dml.mts`, 182
+lines) of its own, beside SQLToNRACert's lexer and parser. Parameters
+were found in the text and substituted as text; DML queries were built
+as text from slices of the caller's, with a map to put error positions
+back. That is a second grammar of SQL to keep in step with the first,
+by hand: a change to the lexer (a new keyword, an escape) would have
+made the two disagree on what a statement is, silently. dbcert's
+maintainers also maintain SQLToNRACert, so the grammar can simply say
+what the library needs.
+
+**Decision.**
+
+* **SQLToNRACert's grammar owns the syntax**
+  ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2),
+  `upstream/sqltonracert-parameters-dml.patch`): `?` is a token, a value
+  (`VParam`), a table in FROM (`Basic_param`) or `table ?`
+  (`Sql_table_param`); `update`, `set` and `delete` are keywords; INSERT
+  takes `values` or a query; UPDATE and DELETE are statements. Each `?`
+  carries its byte offset, so parameters are numbered in text order
+  whatever order the parser reduces them in. Its translation to Coq
+  refuses all of these by name; no `.v` file changes.
+* **dbcert binds and plans on the AST** (`src/extraction/sql_prepare.ml`):
+  `bind` replaces each `VParam` by a value and each table `?` by the
+  name it is declared under, and `plan` turns DML into rows or a query
+  (D46). `dbcert_lib.ml` adds `parse` (the statements of a text and its
+  placeholders, with their lines and columns) and `prepare` (one
+  statement, against a schema, with its parameters: a compiled query,
+  or a DML plan), and `dbcertJS.ml` exports both.
+* **The library never reads SQL text.** It calls `parse` and `prepare`,
+  tags each value parameter with its type for OCaml (`{ int: "42" }`,
+  `{ text }`, `{ bool }`, `null`), gives each table parameter as its
+  inferred columns, and applies what comes back. It caches parses by
+  text, and prepared statements by text, statement, schema and
+  parameters. `sql.mts`, `dml.mts`, the text substitution, the blanking
+  of DML before the compiler's check and the mapping of error positions
+  are gone; positions are the parser's, in the caller's text.
+* **The command line and `compileSQL`** see the new syntax and refuse
+  it, naming it: `Unsupported: the parameter ? at line 2, column 27.
+  dbcert compiles queries without parameters; the JavaScript library
+  binds them.`, and `Unsupported: UPDATE. ...`.
+
+**Trust.** `bind` and `plan` sit between the parser and the typing
+pass, as unverified as either: a mistake in `bind` could put a wrong
+value in a query. They are small, structural maps over the AST, and the
+README lists them in the trusted base. They replace text substitution,
+which was in the trusted base too, and had to get string escapes and
+negative numbers right.
+
+**Changes a user can see.**
+* Value parameters that do not fit their column are reported with the
+  value as SQL writes it: `UPDATE t: column a is int, not 'two'
+  (parameter 3).` (was `"two"`).
+* A table-parameter column SQL cannot name is an `SQLError` (was a
+  `TypeError`), since only the lexer can tell.
+* Integers stored by `insert` and `update` are held to ±2147483647, and
+  follow the `integers` option (D46).
+
+**Checked.** `make test`: native 185 of 185, 13 of them new, on
+`parse` (statements, placeholder positions), `prepare` (a query with
+values, a table parameter, a column SQL cannot name, `insert` rows with
+NULLs for unnamed columns, an `update` plan with fixed and computed
+columns and a table parameter, a `delete` with no query) and its
+errors, and the command line's refusals; golden 8 of 8, unchanged.
+`make test-js`: 185, 39, 68 and `test_lib.mjs` 45 of 45.
+`.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.

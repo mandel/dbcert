@@ -344,12 +344,17 @@ await check('table parameters are checked', () => {
     [[[{ a: null }]], /column a of parameter 1 holds only nulls/],
     [[[{ a: 1 }, { a: 'x' }]], /column a of parameter 1 holds both int and text values/],
     [[5], /parameter 1 is in the place of a table, so it must be an array of rows, not 5/],
-    [[[{ 'my col': 1 }]], /parameter 1 has a column "my col", which SQL cannot name/],
-    [[[{ select: 1 }]], /parameter 1 has a column "select", which SQL cannot name/],
     [[[{ a: 1.5 }]], /column a of row 0 of parameter 1 is 1.5/],
     [[[7]], /row 0 of parameter 1 must be an object, not 7/],
   ]) {
     assert.throws(() => db.exec('select a from ?;', params), { name: 'TypeError', message }, String(params));
+  }
+  // Whether SQL can name a column is the grammar's to say.
+  for (const [params, message] of [
+    [[[{ 'my col': 1 }]], 'Parameter 1 has a column "my col", which SQL cannot name.'],
+    [[[{ select: 1 }]], 'Parameter 1 has a column "select", which SQL cannot name.'],
+  ]) {
+    assert.throws(() => db.exec('select a from ?;', params), { name: 'SQLError', message }, String(params));
   }
   assert.throws(() => db.exec('select a from ? where a = ?;', [[{ a: 1 }], [1]]),
                 { name: 'TypeError', message: /parameter 2 is an array, but its \? is not in the place of a table/ });
@@ -365,7 +370,7 @@ await check('insert adds rows of literals and parameters, and returns how many',
                              "insert into t values (1, 'x', true), (-2, 'it\\'s', null);\n" +
                              'insert into t (s, a) values (?, ?);', ['two\nlines', 3n]), 3);
   assert.deepStrictEqual(db.tables.t, [
-    { a: 1, s: 'x', f: true }, { a: -2, s: "it's", f: null }, { a: 3n, s: 'two\nlines', f: null },
+    { a: 1, s: 'x', f: true }, { a: -2, s: "it's", f: null }, { a: 3, s: 'two\nlines', f: null },
   ]);
   assert.deepStrictEqual(db.exec('select a from t where s = ?;', ['two\nlines']), [{ a: 3 }]);
 });
@@ -432,7 +437,7 @@ await check('parameters are numbered across the statements of the text', () => {
   db.exec('create table t (a int, s text);');
   assert.throws(() => db.exec('insert into t values (?, ?); update t set a = ? where s = ?;',
                               [1, 'x', 'two', 'x']),
-                { name: 'SQLError', message: 'UPDATE t: column a is int, not "two" (parameter 3).' });
+                { name: 'SQLError', message: "UPDATE t: column a is int, not 'two' (parameter 3)." });
   assert.throws(() => db.exec('insert into t values (?, ?); delete from t where a = ?;', [1, 'x', [1]]),
                 { name: 'TypeError', message: /parameter 3 is an array/ });
   assert.deepStrictEqual(db.tables.t, []);
@@ -478,12 +483,18 @@ await check('DML errors name the statement, and point into the caller\'s text', 
 await check('DML keeps to the declared types and the integers option', () => {
   const db = new DBCert({ integers: 'bigint' });
   db.exec('create table t (a int, dbcert_row int);');
-  db.exec('insert into t values (9007199254740993, 1), (2, 2);');
-  assert.deepStrictEqual(db.tables.t, [{ a: 9007199254740993n, dbcert_row: 1n }, { a: 2n, dbcert_row: 2n }]);
+  // dbcert.js reads integer literals, and int parameters, into 32 bits
+  // (DECISIONS D35); larger integers come in through tables.
+  assert.throws(() => db.exec('insert into t values (9007199254740993, 1);'),
+                { name: 'SQLError', message: /the integer 9007199254740993 is too large/ });
+  db.exec('insert into t values (?, 1), (2, 2);', [5]);
+  assert.deepStrictEqual(db.tables.t, [{ a: 5n, dbcert_row: 1n }, { a: 2n, dbcert_row: 2n }]);
+  db.tables.t[0].a = 9007199254740993n;
   // The library numbers rows in a column of its own, whatever the table's.
   assert.strictEqual(db.exec('update t set a = dbcert_row + 1 where dbcert_row = 2;'), 1);
   assert.deepStrictEqual(db.exec('select a from t;'), [{ a: 9007199254740993n }, { a: 3n }]);
-  assert.throws(() => db.exec('insert into t (a) values (?);', [1.5]), SQLError);
+  assert.throws(() => db.exec('insert into t (a) values (?);', [1.5]), TypeError);
+  assert.throws(() => db.exec('insert into t (a) values (?);', ['1']), SQLError);
   assert.throws(() => db.exec('insert into t (a) values (?);', [{}]), TypeError);
   db.tables.t = [{ a: 1, x: 2 }];
   assert.throws(() => db.exec('delete from t where a = 1;'), { name: 'TypeError', message: /column "x"/ });
@@ -520,8 +531,8 @@ await check('precompile writes a module that load runs, without compiling', asyn
     // A database whose compiler cannot compile, nor give the runtime, runs it.
     const real = createRequire(import.meta.url)('../dbcert.js');
     const other = new DBCert({ compiler: {
-      compile() { throw new Error('compiled at run time'); },
-      declare: sql => real.declare(sql),
+      parse: sql => real.parse(sql),
+      prepare() { throw new Error('compiled at run time'); },
       runtime: null,
     } });
     other.exec('create table t (a int, b int, s text, f bool);');

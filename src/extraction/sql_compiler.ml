@@ -87,6 +87,8 @@ let value_to_extracted : Basics.value -> Sql_query_to_js.Tuple.value =
                  | Basics.VInt i -> Sql_query_to_js.NullValues.Value_Z (Some i)
                  | Basics.VBool b -> Sql_query_to_js.NullValues.Value_bool (Some b)
                  | Basics.VFloat f -> Sql_query_to_js.NullValues.Value_float (Some f)
+                 (* [Sql_prepare.bind] replaces every parameter first. *)
+                 | Basics.VParam _ -> failwith "Sql_compiler.value_to_extracted: unbound parameter"
              )
 
 let rec funterm_to_extracted : Coq_sql_algebra.funterm -> Sql_query_to_js.funterm = function

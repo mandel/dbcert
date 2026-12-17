@@ -21,7 +21,7 @@ proofextr: Makefile.coq
 PROGRAM=dbcert
 
 MLIFILES=extraction/sql_query_to_js.mli extraction/dbcert_lib.mli
-MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
+MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/sql_prepare.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
 
 CMI=$(MLIFILES:%.mli=%.cmi)
 CMX=$(MLFILES:%.ml=%.cmx)
@@ -150,7 +150,7 @@ TSC=tsc
 .PHONY: lib
 lib: lib/index.mjs
 
-lib/index.mjs: lib/index.mts lib/sql.mts lib/dml.mts lib/tsconfig.json runtime/loader.d.mts
+lib/index.mjs: lib/index.mts lib/tsconfig.json runtime/loader.d.mts
 	$(TSC) -p lib
 
 # Install dbcert
@@ -166,7 +166,7 @@ clean: Makefile.coq
 	rm -f $(PROGRAM)
 	rm -f $(TESTPROGRAM)
 	rm -f dbcert.js dbcert.byte test_compile_sql.js test_compile_sql.byte
-	rm -f lib/index.mjs lib/index.d.mts lib/sql.mjs lib/sql.d.mts lib/dml.mjs lib/dml.d.mts
+	rm -f lib/index.mjs lib/index.d.mts
 	rm -f Makefile.coq
 	rm -f Makefile.coq.conf
 	rm -f _CoqProject

@@ -128,10 +128,10 @@ db.exec("select name from emp where name like 'A%';");
   statement fails, the schema and `db.tables` are as they were.
 * **`insert`, `update` and `delete` are not verified** (DECISIONS D46):
   the verified semantics is of queries, and these change tables. The
-  library runs them in JavaScript, but has the verified compiler compile
-  their `where` conditions, their computed `set` values and the query of
-  `insert ... select`, as a query over the table; it then applies the
-  result. They replace `db.tables.t` with a new array, and leave the old
+  grammar reads them, and dbcert turns their `where` conditions, their
+  computed `set` values and the query of `insert ... select` into a
+  query over the table, which the verified compiler compiles; the
+  library then applies the result in JavaScript. They replace `db.tables.t` with a new array, and leave the old
   one and its rows as they were. [DATA-MODEL.md](DATA-MODEL.md) §3
   gives their grammar.
 * **A `?` in the place of a table** (`from ?`, `from t, ?`, `table ?`)
@@ -157,12 +157,13 @@ db.exec("select name from emp where name like 'A%';");
   ([DATA-MODEL.md](DATA-MODEL.md) §3). Queries mean what the verified semantics says, which differs from
   standard SQL in a few places (§4: `count(e)` counts NULLs, `union`
   keeps duplicates, ...).
-* Value parameters become SQL literals, so a query with parameters is
+* Value parameters become literals in the parsed query, so a query with parameters is
   compiled once per distinct set of values, and a query with a table
   parameter once per distinct set of its columns (compiled queries are
   cached). Integer
-  parameters, like integer literals, must be within ±2147483647 (D35);
-  integers in the tables need not.
+  parameters, like integer literals, must be within ±2147483647 (D35),
+  those `insert` and `update` store included; integers in the tables
+  need not.
 * For a page whose Content-Security-Policy forbids `new Function`,
   `db.precompile(sql)` returns an ES module to save ahead of time;
   `db.load(await import('./q.mjs'))` then runs it without compiling.
@@ -259,18 +260,21 @@ Everything around it is trusted, not proved:
   Q*cert's, which replace some Rocq definitions by OCaml code (DECISIONS
   D2, D26, D34);
 * the SQL front end, which lexes, parses and types SQL text into SQLCoq
-  (SQLToNRACert's `Sql_frontend`), and the marshalling in
-  `src/extraction/sql_compiler.ml`;
+  (SQLToNRACert's `Sql_frontend`), the binding of `?` parameters in the
+  parsed query (`src/extraction/sql_prepare.ml`, DECISIONS D47), and the
+  marshalling in `src/extraction/sql_compiler.ml`;
 * the OCaml compiler, and js_of_ocaml for `dbcert.js`;
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, the `DBCert` library (`src/lib/index.mts`), which
   encodes its input and decodes its results, and the JavaScript engine
   itself;
-* `insert`, `update` and `delete` in the library (`src/lib/dml.mts` and
-  `index.mts`, DECISIONS D46). The rows they change and the values they
-  compute come from a query compiled by the verified compiler, but
-  reading that query's result back into the table, and the literals and
-  parameters they store, are plain JavaScript.
+* `insert`, `update` and `delete` (DECISIONS D46): their planning in
+  `src/extraction/sql_prepare.ml`, which makes the query that picks the
+  rows and computes the values and checks the literals and parameters
+  they store, and the library's `index.mts`, which applies the plan. The
+  rows they change and the values they compute come from a query
+  compiled by the verified compiler, but reading that query's result
+  back into the table is plain JavaScript.
 
 `src/extraction/sql_check.ml` rejects the queries whose meaning the
 verified semantics leaves undefined, such as `<` on strings or `like`,
