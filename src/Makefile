@@ -142,6 +142,7 @@ test-js: test_compile_sql.js dbcert.js lib/index.mjs
 	node tests/test_dbcert_js.js
 	node tests/test_data_model.js
 	node tests/test_lib.mjs
+	node tests/test_corpus.mjs
 
 # The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
 # needs dbcert.js at run time, not to build.

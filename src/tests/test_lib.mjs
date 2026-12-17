@@ -547,60 +547,6 @@ await check('precompile writes a module that load runs, without compiling', asyn
   assert.throws(() => db.precompile('select a from t where a = ?;'), SQLError);
 });
 
-// --- Agreement with the golden results
-
-// The golden .run files hold what dbcertRun.js printed for each query on
-// the test databases.  The library must give the same rows, with its own
-// encoding of the input (typed NULLs, plain numbers).  Column names differ
-// where the old guess cut them (D37), so rows are compared by their values.
-function statements(sql) {
-  const out = [];
-  let cur = '';
-  for (const line of sql.split('\n')) {
-    if (line.trim().startsWith('--')) continue;
-    cur += line + '\n';
-    if (line.trim().endsWith(';')) { out.push(cur.trim()); cur = ''; }
-  }
-  return out;
-}
-const fromNat = v => v !== null && typeof v === 'object' && '$nat' in v ? v.$nat : v;
-const values = row => JSON.stringify(Object.values(row).map(fromNat).map(v => JSON.stringify(v)).sort());
-
-for (const [sqlFile, dbFile, golden] of [
-  ['simple/org1.sql', 'simple/db1.json', 'simple_org1'],
-  ['simple/org2.sql', 'simple/db1.json', 'simple_org2'],
-  ['simple/org3.sql', 'simple/db1.json', 'simple_org3'],
-  ['simple/org4.sql', 'simple/db1.json', 'simple_org4'],
-  ['simple/org5.sql', 'simple/db1.json', 'simple_org5'],
-  ['null/queries_null.sql', 'null/dbnull.json', 'null_queries_null'],
-  ['nested/queries_nested.sql', 'nested/dbnested.json', 'nested_queries_nested'],
-]) {
-  await check('the library agrees with golden/' + golden + '.run', () => {
-    // One line per query, "<case>[_<i>].js: <rows>", in the shell's glob
-    // order (_1, _10, _2, ...), not in query order.
-    const expected = [];
-    for (const l of fs.readFileSync(path.join(src, 'tests', 'golden', golden + '.run'), 'utf8')
-                       .trim().split('\n')) {
-      const label = l.slice(0, l.indexOf(': '));
-      const m = /_(\d+)\.js$/.exec(label.slice(golden.length));
-      expected[m === null ? 0 : Number(m[1])] = JSON.parse(l.slice(l.indexOf(': ') + 2));
-    }
-    const data = JSON.parse(fs.readFileSync(path.join(src, 'tests', dbFile), 'utf8'));
-    const db = new DBCert();
-    const queries = [];
-    for (const s of statements(fs.readFileSync(path.join(src, 'tests', sqlFile), 'utf8'))) {
-      if (/^create\s/i.test(s)) db.exec(s); else queries.push(s);
-    }
-    for (const t of Object.keys(db.tables)) {
-      db.tables[t] = data[t].map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, fromNat(v)])));
-    }
-    assert.strictEqual(queries.length, expected.length);
-    queries.forEach((q, i) => {
-      assert.deepStrictEqual(db.exec(q).map(values).sort(), expected[i].map(values).sort(), q);
-    });
-  });
-}
-
 await check('the library and the compiler leave nothing in the global scope', () => {
   const added = Object.getOwnPropertyNames(globalThis).filter(k => !globalsBefore.has(k));
   assert.deepStrictEqual(added, []);
