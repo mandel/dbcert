@@ -104,6 +104,9 @@ db.tables.emp = [ { name: 'Ann', age: 41, boss: true },
 db.exec('select name from emp where age > ?;', [30]);
 // [ { name: 'Ann' }, { name: 'Bob' } ]
 
+db.exec('select name, age from ? where age < ?;', [[{ name: 'Cy', age: 19 }], 30]);
+// [ { name: 'Cy', age: 19 } ]
+
 const byBoss = db.compile('select boss, count(*) as n from emp group by boss;');
 byBoss();
 // [ { boss: true, n: 1 }, { boss: false, n: 1 }, { boss: null, n: 1 } ]
@@ -116,6 +119,11 @@ db.exec("select name from emp where name like 'A%';");
 * **`db.exec(sql, params)`** runs SQL text holding `create table`
   statements and at most one query, with `?` placeholders for `params`.
   It returns the query's rows, or the number of tables declared.
+* **A `?` in the place of a table** (`from ?`, `from t, ?`, `table ?`)
+  takes an array of rows. Its columns are those of the rows, typed by
+  their values; it is not declared and does not go in `db.tables`. An
+  empty array, or a column that is NULL in every row, has no type to
+  tell: declare such a table with `create table` instead.
 * **`db.compile(sql)`** compiles one query and returns a function that
   runs it on the current rows, with its parameters.
 * **`db.tables`** holds each table's rows as plain objects: `int` columns
@@ -133,8 +141,10 @@ db.exec("select name from emp where name like 'A%';");
   ([DATA-MODEL.md](DATA-MODEL.md) §3). Queries mean what the verified semantics says, which differs from
   standard SQL in a few places (§4: `count(e)` counts NULLs, `union`
   keeps duplicates, ...).
-* Parameters become SQL literals, so a query with parameters is compiled
-  once per distinct set of values (compiled queries are cached). Integer
+* Value parameters become literals in the parsed query, so a query with parameters is
+  compiled once per distinct set of values, and a query with a table
+  parameter once per distinct set of its columns (compiled queries are
+  cached). Integer
   parameters, like integer literals, must be within ±2147483647 (D35);
   integers in the tables need not.
 * For a page whose Content-Security-Policy forbids `new Function`,
@@ -233,8 +243,9 @@ Everything around it is trusted, not proved:
   Q*cert's, which replace some Rocq definitions by OCaml code (DECISIONS
   D2, D26, D34);
 * the SQL front end, which lexes, parses and types SQL text into SQLCoq
-  (SQLToNRACert's `Sql_frontend`), and the marshalling in
-  `src/extraction/sql_compiler.ml`;
+  (SQLToNRACert's `Sql_frontend`), the binding of `?` parameters in the
+  parsed query (`src/extraction/sql_prepare.ml`, DECISIONS D47), and the
+  marshalling in `src/extraction/sql_compiler.ml`;
 * the OCaml compiler, and js_of_ocaml for `dbcert.js`;
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, the `DBCert` library (`src/lib/index.mts`), which

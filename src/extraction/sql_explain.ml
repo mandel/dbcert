@@ -68,8 +68,8 @@ let keywords =
     "distinct"; "exists"; "from"; "group"; "having"; "in"; "like"; "max";
     "min"; "not"; "or"; "order"; "select"; "sum"; "table"; "true"; "false";
     "where"; "union"; "intersect"; "except"; "null"; "insert"; "into";
-    "values"; "integer"; "int"; "text"; "varchar"; "boolean"; "bool";
-    "primary"; "foreign"; "key"; "references"; "by" ]
+    "values"; "update"; "set"; "delete"; "integer"; "int"; "text"; "varchar";
+    "boolean"; "bool"; "primary"; "foreign"; "key"; "references"; "by" ]
 
 (* Words of SQL that dbcert's grammar does not have, read as column names
    by the lexer and so first noticed as a syntax error. *)
@@ -219,11 +219,15 @@ let names l = String.concat ", " l
 
 let plural n word = Printf.sprintf "%d %s%s" n word (if n = 1 then "" else "s")
 
+(* The queries explained here have their parameters bound
+   ([Sql_prepare.bind]): [Sql_table_param] and [Basic_param] do not occur
+   in them, and are only matched to keep the functions total. *)
 let rec output_columns (tables : tables) = function
   | Sql_table r ->
       (match tables r with
        | Some cs -> List.map (fun (c, _) -> Named c) cs
        | None -> [])
+  | Sql_table_param _ -> []
   | Sql_set (_, q1, _) -> output_columns tables q1
   | Sql_select (_, Select_list l, _, _, _) ->
       List.map
@@ -251,7 +255,7 @@ and source_of tables = function
        | Some (x, l) ->
            Some { name = x; alias = true; base = Some v
                 ; columns = List.map (fun c -> Named c) l })
-  | Subquery _ -> None
+  | Subquery _ | Basic_param _ -> None
   | Renquery (q, x, []) ->
       Some { name = x; alias = true; base = None; columns = output_columns tables q }
   | Renquery (_, x, l) ->
@@ -398,6 +402,7 @@ let rec check_query stage tables all_tables chain q =
   | Sql_table r ->
       if tables r = None then
         found "Unknown table %s: no CREATE TABLE declares it." r
+  | Sql_table_param _ -> ()
   | Sql_set (op, q1, q2) ->
       check_query stage tables all_tables chain q1;
       check_query stage tables all_tables chain q2;
@@ -462,6 +467,7 @@ and check_from_item stage tables all_tables chain = function
                   x (names l) (plural (List.length l) "column") v (List.length cs)
                   (names (List.map fst cs))
             | _ -> ()))
+  | Basic_param _ -> ()
   | Subquery _ ->
       found "A subquery in FROM needs a name: (select ...) as x, or (select ...) \
              as x(a, b) to name its columns too."

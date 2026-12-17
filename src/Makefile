@@ -21,7 +21,7 @@ proofextr: Makefile.coq
 PROGRAM=dbcert
 
 MLIFILES=extraction/sql_query_to_js.mli extraction/dbcert_lib.mli
-MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
+MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/sql_prepare.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
 
 CMI=$(MLIFILES:%.mli=%.cmi)
 CMX=$(MLFILES:%.ml=%.cmx)

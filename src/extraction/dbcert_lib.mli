@@ -38,8 +38,9 @@ type error =
   | Incomplete_statement of string
       (** the text ends inside a statement: its [;] is missing *)
   | Unsupported_statement of string
-      (** a statement that is neither CREATE TABLE nor a query, or a table
-          {!declarations} finds declared twice *)
+      (** a statement that is neither CREATE TABLE nor a query, a query
+          with a parameter, or a table declared twice; INSERT, UPDATE
+          and DELETE are only for {!prepare} *)
   | Unsupported_query of string
       (** the typing pass rejected the query: an unknown table or column,
           or a construct it does not handle *)
@@ -47,6 +48,8 @@ type error =
       (** the query uses an operator on argument types the verified
           translation leaves undefined (it would be UNKNOWN or NULL), and
           {!Sql_check} rejected it, with an explanation naming it *)
+  | Invalid_statement of string
+      (** {!prepare}: a table parameter with a column SQL cannot name *)
   | No_query
       (** {!compile_sql} was given SQL text containing no query *)
   | Multiple_queries of int
@@ -164,3 +167,48 @@ val module_exports : string
     pages whose Content-Security-Policy forbids evaluating code at run
     time, which [runtime/loader.mjs] needs. *)
 val esm_exports : string
+
+(** {1 Statements, one at a time}
+
+    What the JavaScript library runs: SQL text is parsed once, with its
+    [?] placeholders, and then each of its statements is prepared in turn,
+    against the schema as it is by then and with the values of the
+    placeholders (DECISIONS D47). *)
+
+(** A statement of the text, as {!parse} describes it. *)
+type statement =
+  | Create of table
+  | Query
+  | Insert of string  (** the table *)
+  | Update of string
+  | Delete of string
+
+(** A [?] placeholder, where it is, and whether it stands for a table
+    ([from ?], [table ?]) rather than a value. *)
+type placeholder = { table_param : bool; line : int; column : int }
+
+(** [parse sql] reads [sql] without compiling it: its statements, in
+    order, and its placeholders, in the order of the text, numbered from
+    0 across all its statements.  Errors are those of {!compile_all} for
+    text that cannot be read, and a table declared twice. *)
+val parse : string -> (statement list * placeholder list, error) result
+
+(** What a placeholder is bound to: a value ([VNull], [VInt], [VString]
+    or [VBool]), or, for a table placeholder, the columns of the rows
+    given for it. *)
+type parameter = Value of Basics.value | Table of (string * column_type) list
+
+(** A statement, ready to run: a query, bound and compiled. *)
+type prepared = Run_query of compiled
+
+(** [prepare sql i schema params] prepares the [i]-th statement of [sql]
+    (from 0, not a CREATE TABLE), typed against [schema], with [params.(n)]
+    for the [n]-th placeholder of the text.  The kinds of [params] must
+    match those of the placeholders.  A table parameter is declared for
+    the statement under a name of its own, [dbcert_param_<n+1>]; the
+    second component maps each such [n] to its name, and the compiled
+    query's [tables] include it.  INSERT, UPDATE and DELETE are parsed
+    but refused, as by {!compile_all}. *)
+val prepare :
+  string -> int -> table list -> parameter array ->
+  (prepared * (int * string) list, error) result

@@ -75,7 +75,7 @@ Found on the way, not fixed (open items below): generated code grows
 exponentially with expression size, in both builds (D36); the native
 command line crashes on an integer literal beyond 2^62−1 (D35).
 
-## Phase 4 — Library API: done, last step in review
+## Phase 4 — Library API: follow-ups in progress
 
 Pull requests into `next`, one per step.
 
@@ -84,19 +84,21 @@ Pull requests into `next`, one per step.
 | Reject at compile time what the verified semantics leaves undefined, naming the construct | merged (#7) | `src/extraction/sql_check.ml` (D41). String order, `like`, boolean `=`, mixed types, arithmetic and aggregates on non-integers. Also found and rejected: set operations and `in` over `table t` / `select *` returned no row, whatever the data. |
 | Result column names and the schema from the compiler | merged (#8) | `compile(sql)` in `dbcert.js`: `{ code, columns, tables }`; `queryExec(query, db, columns)` names columns as the query does, fixing the `_` mangling (D37, D42). |
 | The `DBCert` class in TypeScript: `tables`, `exec`, `compile` | merged (#9) | `src/lib/index.mts`: schema, rows checked against it, NULLs in the verified encoding, `?` parameters, prepared statements, precompile/load for CSP (D43). Also: `dbcert.js` no longer leaves js_of_ocaml's two globals behind (correcting D38). |
-| Error messages that name the construct, for every refusal | **PR** | `src/extraction/sql_explain.ml` (D44): positions and hints for lexing and syntax errors, a missing `;` refused, the typing pass's exceptions and the verified checks' SQL-algebra dumps replaced by explanations in terms of the query. |
+| Error messages that name the construct, for every refusal | merged (#10) | `src/extraction/sql_explain.ml` (D44): positions and hints for lexing and syntax errors, a missing `;` refused, the typing pass's exceptions and the verified checks' SQL-algebra dumps replaced by explanations in terms of the query. |
+| `?` in the place of a table (`from ?`), as in the brief's example | **PR** | Missed in #9 though Phase 4 was reported done (D45). Columns told from the rows. The grammar reads `?` ([mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2)); dbcert binds parameters in the parsed query, and the library never reads SQL text (D47). |
+| `insert`, `update`, `delete` in plain JavaScript, unverified | to do | The brief's DML, also missed in #9. |
 
 ### Phase 4 numbers
 
 | Measurement | Value |
 |---|---|
 | Runtime checks (`test_queryExec.js`) | 25 of 25 |
-| Native unit tests | 172 of 172: 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed (#7); the explanation blames nothing in 87 queries that compile (D44) |
+| Native unit tests | 179 of 179: 7 checks of `parse` and `prepare` (D47); 4 queries of `tests/unit.sql` now rejected, their golden JavaScript removed (#7); the explanation blames nothing in 87 queries that compile (D44) |
 | Golden cases | 8 of 8; `unit.out` changes for those 4 queries (#7), and for the messages of the 4 the verified compiler refuses (D44) |
-| JavaScript build vs golden files | 172 of 172 |
+| JavaScript build vs golden files | 179 of 179 (the same tests, under Node.js) |
 | Interface checks (`test_dbcert_js.js`) | 39 of 39 |
 | Data-model checks (`test_data_model.js`) | 68 of 68 |
-| Library checks (`test_lib.mjs`) | 34 of 34, including agreement with all 7 golden `.run` files |
+| Library checks (`test_lib.mjs`) | 37 of 37, including agreement with all 7 golden `.run` files |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 

@@ -19,6 +19,7 @@ type error =
   | Unsupported_statement of string
   | Unsupported_query of string
   | Unsupported_construct of string
+  | Invalid_statement of string
   | No_query
   | Multiple_queries of int
   | Not_weak_well_formed_sqlcoq of string
@@ -38,6 +39,7 @@ let string_of_error = function
   | Unsupported_statement s -> s
   | Unsupported_query msg -> msg
   | Unsupported_construct msg -> msg
+  | Invalid_statement msg -> msg
   | No_query -> "No query to compile: the text holds none."
   | Multiple_queries n ->
       "Expected a single query, found " ^ (string_of_int n)
@@ -120,7 +122,7 @@ let rec written_names : Sql_ast.sql_query -> string option list option = functio
              | (t, None) -> Some (Sql_ast.string_of_aggregate_term t))
            l)
   | Sql_ast.Sql_select (_, Sql_ast.Select_star, _, _, _) -> None
-  | Sql_ast.Sql_table _ -> None
+  | Sql_ast.Sql_table _ | Sql_ast.Sql_table_param _ -> None
   | Sql_ast.Sql_set (_, q1, _) -> written_names q1
 
 (* The tables declared so far, for the explanations of [Sql_explain]. *)
@@ -198,10 +200,17 @@ let compile_query ~optim ~debug qselect =
   | Failure msg -> explain (Some msg)
   | Not_found | Invalid_argument _ -> explain None
 
-let insert_error =
+(* INSERT, UPDATE and DELETE are run by the JavaScript library
+   ([prepare]); the command line and [compile_all] compile queries. *)
+let dml_error line =
+  let verb = match line with
+    | Sql_ast.SQL_Insert _ -> "INSERT"
+    | Sql_ast.SQL_Update _ -> "UPDATE"
+    | _ -> "DELETE"
+  in
   Unsupported_statement
-    "Unsupported: INSERT. dbcert compiles CREATE TABLE statements and \
-     queries only."
+    ("Unsupported: " ^ verb ^ ". dbcert compiles CREATE TABLE statements \
+      and queries only.")
 
 (* Raised by [statements] around an exception of its callback, so that
    the callback's exceptions are not taken for the lexer's. *)
@@ -269,6 +278,13 @@ let statements text (f : Sql_ast.sql_line -> (unit, error) result) =
                      ~previous !last_start !last_end })
   | exception In_statement e -> raise e
 
+let unbound_parameter text (p : Sql_prepare.placeholder) =
+  Unsupported_statement
+    (Printf.sprintf
+       "Unsupported: the parameter ? at %s. dbcert compiles queries without \
+        parameters; the JavaScript library binds them."
+       (Sql_explain.at text p.offset))
+
 let compile_all ?(optim = false) ?(debug = false) sql =
   reset_schema ();
   declared := [];
@@ -281,11 +297,15 @@ let compile_all ?(optim = false) ?(debug = false) sql =
           ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
           :: !declared;
         Ok ()
-    | Sql_ast.SQL_Query qselect ->
-        (match compile_query ~optim ~debug qselect with
-         | Ok q -> acc := q :: !acc; Ok ()
-         | Error e -> Error e)
-    | Sql_ast.SQL_Insert _ -> Error insert_error
+    | Sql_ast.SQL_Query qselect as line ->
+        (match Sql_prepare.placeholders line with
+         | p :: _ -> Error (unbound_parameter sql p)
+         | [] ->
+             match compile_query ~optim ~debug qselect with
+             | Ok q -> acc := q :: !acc; Ok ()
+             | Error e -> Error e)
+    | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
+        Error (dml_error line)
   in
   match statements sql statement with
   | Ok () -> Ok (List.rev !acc)
@@ -303,7 +323,8 @@ let declarations sql =
           :: !tables;
         Ok ()
     | Sql_ast.SQL_Query _ -> incr queries; Ok ()
-    | Sql_ast.SQL_Insert _ -> Error insert_error
+    | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
+        Error (dml_error line)
   in
   match statements sql statement with
   | Ok () -> Ok (List.rev !tables, !queries)
@@ -324,3 +345,155 @@ let compile_sql ?(optim = false) sql =
   match compile ~optim sql with
   | Error e -> Error e
   | Ok c -> Ok c.code
+
+(* The library: parse once, then prepare each statement in turn. *)
+
+type statement =
+  | Create of table
+  | Query
+  | Insert of string
+  | Update of string
+  | Delete of string
+
+type placeholder = { table_param : bool; line : int; column : int }
+
+(* The statements of a text, each with its placeholders.  [prepare] is
+   called once per statement of the same text, so the last text read is
+   kept. *)
+let last_parsed : (string * (Sql_ast.sql_line * Sql_prepare.placeholder list) list) option ref =
+  ref None
+
+let parse_lines sql =
+  match !last_parsed with
+  | Some (s, lines) when s = sql -> Ok lines
+  | _ ->
+      let acc = ref [] and created = ref [] in
+      let statement line =
+        match line with
+        | Sql_ast.SQL_Create (t, _) when List.mem t !created ->
+            Error (Unsupported_statement ("Table " ^ t ^ " is declared twice."))
+        | _ ->
+            (match line with Sql_ast.SQL_Create (t, _) -> created := t :: !created | _ -> ());
+            acc := (line, Sql_prepare.placeholders line) :: !acc;
+            Ok ()
+      in
+      match statements sql statement with
+      | Error e -> Error e
+      | Ok () ->
+          let lines = List.rev !acc in
+          last_parsed := Some (sql, lines);
+          Ok lines
+
+let parse sql =
+  match parse_lines sql with
+  | Error e -> Error e
+  | Ok lines ->
+      let statement (line, _) =
+        match line with
+        | Sql_ast.SQL_Create (t, (cols, _)) ->
+            Create { table_name = t
+                   ; table_columns =
+                       List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
+        | Sql_ast.SQL_Query _ -> Query
+        | Sql_ast.SQL_Insert (t, _, _) -> Insert t
+        | Sql_ast.SQL_Update (t, _, _) -> Update t
+        | Sql_ast.SQL_Delete (t, _) -> Delete t
+      in
+      let placeholder (p : Sql_prepare.placeholder) =
+        let (line, column) = Sql_explain.line_column sql p.offset in
+        { table_param = p.table; line; column }
+      in
+      Ok (List.map statement lines,
+          List.concat_map (fun (_, ps) -> List.map placeholder ps) lines)
+
+type parameter = Value of Basics.value | Table of (string * column_type) list
+
+type prepared = Run_query of compiled
+
+let coltype_of_column_type = function
+  | Int -> Basics.TInt
+  | Text -> Basics.TString
+  | Bool -> Basics.TBool
+  | Float -> Basics.TDouble
+
+(* Whether the lexer reads [s] as one identifier, so that SQL can name a
+   column called [s]. *)
+let is_name s =
+  let buf = Lexing.from_string (s ^ "\n") in
+  match Sql_lexer.token buf with
+  | Sql_parser.VAR v when v = s ->
+      (match Sql_lexer.token buf with _ -> false | exception Sql_lexer.Eof -> true)
+  | _ -> false
+  | exception _ -> false
+
+exception Invalid of error
+
+let prepare_unguarded sql index (schema : table list) (params : parameter array) =
+  let lines = match parse_lines sql with Ok l -> l | Error e -> raise (Invalid e) in
+  let (line, _) =
+    match List.nth_opt lines index with
+    | Some l -> l
+    | None -> invalid_arg "Dbcert_lib.prepare: no such statement"
+  in
+  (* Every placeholder of the text, numbered in order from 0. *)
+  let numbers = Hashtbl.create 8 in
+  List.iteri (fun i (p : Sql_prepare.placeholder) -> Hashtbl.replace numbers p.offset i)
+    (List.concat_map snd lines);
+  let number o = Hashtbl.find numbers o in
+  reset_schema ();
+  let tables = ref (List.rev schema) in
+  let declare (t : table) =
+    Hashtbl.replace ToCoq.tables t.table_name
+      (List.map (fun (c, ty) -> (c, coltype_of_column_type ty)) t.table_columns);
+    tables := t :: List.filter (fun (d : table) -> d.table_name <> t.table_name) !tables
+  in
+  List.iter declare schema;
+  (* A table given as a parameter is declared under a name of its own. *)
+  let param_tables = Hashtbl.create 4 in
+  let lookup o =
+    let i = number o in
+    if i >= Array.length params then invalid_arg "Dbcert_lib.prepare: too few parameters";
+    match params.(i) with
+    | Value v -> Sql_prepare.Value v
+    | Table cols ->
+        (match Hashtbl.find_opt param_tables i with
+         | Some name -> Sql_prepare.Table name
+         | None ->
+             List.iter
+               (fun (c, _) ->
+                 if not (is_name c) then
+                   raise (Invalid (Invalid_statement
+                     (Printf.sprintf "Parameter %d has a column %S, which SQL cannot name."
+                        (i + 1) c))))
+               cols;
+             let rec fresh n =
+               if Hashtbl.mem ToCoq.tables n then fresh (n ^ "_") else n in
+             let name = fresh ("dbcert_param_" ^ string_of_int (i + 1)) in
+             declare { table_name = name; table_columns = cols };
+             Hashtbl.replace param_tables i name;
+             Sql_prepare.Table name)
+  in
+  let compile_bound q =
+    declared := !tables;
+    match compile_query ~optim:false ~debug:false q with
+    | Error e -> raise (Invalid e)
+    | Ok r ->
+        (match r.javascript with
+         | Error e -> raise (Invalid e)
+         | Ok code -> { code; result_columns = r.columns; tables = List.rev !tables })
+  in
+  let prepared =
+    match line with
+    | Sql_ast.SQL_Create _ -> invalid_arg "Dbcert_lib.prepare: CREATE TABLE"
+    | Sql_ast.SQL_Query q ->
+        Run_query (compile_bound (Sql_prepare.map_query (Sql_prepare.mapper lookup) q))
+    | Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _ ->
+        raise (Invalid (dml_error line))
+  in
+  let param_tables = Hashtbl.fold (fun i n acc -> (i, n) :: acc) param_tables [] in
+  (prepared, List.sort compare param_tables)
+
+let prepare sql index schema params =
+  match prepare_unguarded sql index schema params with
+  | r -> Ok r
+  | exception Invalid e -> Error e
