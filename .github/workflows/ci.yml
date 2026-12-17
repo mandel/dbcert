@@ -1,0 +1,110 @@
+# Builds dbcert from a clean opam switch and runs every test suite
+# (DECISIONS D53): the Rocq development and its extraction, the native
+# command line and its golden files, the js_of_ocaml build and the
+# library under Node.js, the property and differential tests, and the
+# library in headless Chromium.
+#
+# The opam switch is cached.  Its key names the OCaml version, this file,
+# coq-dbcert.opam and the commit each pin-depends entry points to, so a
+# push to one of the forks' branches rebuilds the switch from the last
+# one: opam fetches the pins again and rebuilds what changed.
+
+name: CI
+
+on:
+  push:
+    branches: [next]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    env:
+      OCAML: 4.12.1
+      OPAMYES: 1
+      OPAMCONFIRMLEVEL: unsafe-yes
+      OPAMJOBS: 4
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: src/tests/package-lock.json
+
+      - name: System packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q opam libgmp-dev pkg-config m4
+
+      # The commit of each pin-depends entry of coq-dbcert.opam, for the
+      # cache key.
+      - name: Pinned commits
+        id: pins
+        run: |
+          heads=$(grep -o '"git+https://[^"]*"' coq-dbcert.opam | tr -d '"' | while read -r pin; do
+            url=${pin#git+}
+            git ls-remote "${url%#*}" "${url#*#}" | head -1 | cut -c1-12
+          done | tr '\n' '-')
+          echo "heads=$heads" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the opam switch
+        id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.opam
+          key: opam-${{ runner.os }}-${{ env.OCAML }}-${{ hashFiles('coq-dbcert.opam', '.github/workflows/ci.yml') }}-${{ steps.pins.outputs.heads }}
+          restore-keys: |
+            opam-${{ runner.os }}-${{ env.OCAML }}-
+
+      - name: OCaml, Rocq and the dependencies
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          if [ ! -d ~/.opam/default ]; then
+            opam init --bare --disable-sandboxing --no-setup
+            opam switch create default ocaml-base-compiler.$OCAML
+          fi
+          opam update
+          opam install --deps-only ./coq-dbcert.opam
+          opam upgrade
+          opam list
+
+      - name: Save the opam switch
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.opam
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+
+      - name: No Admitted or admit in dbcert's theories
+        run: "! grep -rnwE 'Admitted|admit' --include='*.v' src/theories"
+
+      - name: Build (Rocq, extraction, native command line)
+        run: opam exec -- make
+
+      - name: OCaml tests and golden files
+        run: opam exec -- make -C src test
+
+      - name: Test dependencies (TypeScript, fast-check, SQLite, alasql, Playwright)
+        run: |
+          npm install -g typescript@6.0.2
+          npm ci --prefix src/tests
+          (cd src/tests && npx playwright install --with-deps chromium)
+
+      - name: js_of_ocaml build, library, and Node.js tests
+        run: opam exec -- make -C src js lib test-js
+
+      - name: Property tests
+        run: opam exec -- make -C src test-properties RUNS=1000
+
+      - name: Differential tests against SQLite and alasql
+        run: opam exec -- make -C src test-differential
+
+      - name: The library in headless Chromium
+        run: opam exec -- make -C src test-browser

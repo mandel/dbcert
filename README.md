@@ -85,6 +85,30 @@ native build, byte for byte. Under js_of_ocaml OCaml integers have 32
 bits, so integer literals above 2147483647 are refused there (DECISIONS
 D35).
 
+### Tests, and continuous integration
+
+From `src/`, after `make` and `make js lib` (the library needs
+TypeScript's `tsc`):
+
+| Target | What it checks |
+|---|---|
+| `make test` | the runtime; the compiler, natively, on the corpus, against the golden files; the command line and the Node.js runner |
+| `make test-js` | the same golden files with the js_of_ocaml build, `dbcert.js`, the data model, the library, and the corpus through the library |
+| `make test-properties` | property tests of the library's marshalling, and of the runtime's bag operations against their Coq definitions (`RUNS=` cases each) |
+| `make test-differential` | hand-written and generated queries, on dbcert, SQLite and, where its semantics agrees, alasql (`QUERIES=`, `SEED=`) |
+| `make test-browser` | the library in headless Chromium: the same results as under Node.js, and a precompiled query under a Content-Security-Policy |
+
+The last three need the development dependencies in
+`src/tests/package.json`: `npm ci --prefix tests`, and for
+`test-browser`, once, `npx playwright install chromium` from
+`src/tests`.
+
+`.github/workflows/ci.yml` runs all of them on every pull request and
+every push to `next`, on a clean opam switch built from
+`coq-dbcert.opam` (OCaml 4.12.1, Rocq 9.0 and the pinned forks), which
+is cached between runs. It also fails if a `.v` file of `src/theories`
+contains `Admitted` or `admit`. DECISIONS D53 has the details.
+
 ## Using dbcert as a JavaScript library
 
 `src/lib/index.mts` is an in-memory database queried with SQL, in the
