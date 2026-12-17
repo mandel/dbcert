@@ -1935,3 +1935,60 @@ golden runs gave.
 with the golden message; 20 run on a database with the golden rows.
 `test_lib.mjs` 38 of 38 (7 golden-rows checks moved out), the other
 suites unchanged.
+
+### D49. Property tests of the marshalling, and a js_of_ocaml string bug (Phase 5)
+
+**Problem.** The brief asks for property tests of the marshalling
+round-trips. Values cross two borders: rows go from JavaScript into the
+compiled code and back through the library's encoding (typed NULLs,
+BigInts, D43); parameters and SQL text go into `dbcert.js`, through
+js_of_ocaml's conversion to OCaml strings, and come back inside the
+generated code.
+
+**Decision.** `src/tests/test_properties.mjs`, with fast-check (a
+development dependency in `src/tests/package.json`, outside the dbcert
+package), and `make -C src test-properties` (`RUNS=` cases per property,
+100 by default). Eleven properties:
+
+* rows put in `db.tables` come back from `select *`, NULL given as `null`
+  or as a missing property, column names and types random;
+* integers beyond 2^53 come back as bigints under `integers: 'bigint'`,
+  and are a `RangeError`, never rounded, as numbers;
+* a table parameter comes back from `select * from ?`;
+* a value parameter (integer, text, boolean, NULL) comes back from
+  `select ? as x`, text with quotes, backslashes, line ends and `--`
+  included;
+* `where s = ?` and `where a < ?` keep exactly the rows a JavaScript
+  filter keeps, no NULL;
+* rows inserted with parameters come back from `select *`, and `update
+  ... set s = ? where a > ?` changes exactly the rows it should;
+* text at the edges of the surrogates comes back unchanged, as a
+  parameter and as a literal; text with a lone surrogate is refused.
+
+**What they found.** js_of_ocaml 5.6's own conversions between
+JavaScript strings and OCaml's UTF-8 (`caml_utf8_of_utf16` and
+`caml_utf16_of_utf8` in its runtime's `mlBytes.js`) are off by one at
+the surrogates. Going in, the high surrogate `0xDBFF` counts as
+unmatched, so the 1024 code points U+10FC00 to U+10FFFF each became two
+U+FFFD; coming out, U+D7FF became U+FFFD. Both hit the SQL text, its
+literals and text parameters. A lone surrogate, which is not Unicode
+text, was also turned into U+FFFD silently.
+
+* `dbcertJS.ml` converts strings with the JavaScript engine's UTF-8
+  codec (`encodeURIComponent`, `decodeURIComponent`) instead, in both
+  directions, for everything it takes and returns.
+* A string with a lone surrogate has no UTF-8 form: `dbcert.js` returns
+  an error for it, and the library throws a `TypeError` before calling
+  it, for the SQL and for text parameters. Rows in `db.tables` never
+  reach OCaml and are not affected.
+* `upstream/js_of_ocaml-utf8-surrogates.patch` fixes the three bounds in
+  js_of_ocaml; with it, both functions agree with the engine on all
+  1 112 064 scalar values. It is recorded, not proposed; dbcert does not
+  depend on it.
+
+The other ten properties found nothing at 1000 cases each.
+
+**Checked.** `test_properties.mjs` 11 of 11, at 100 and at 1000 cases
+per property (about 25 s). `test_dbcert_js.js` 41 of 41 (2 new: the
+edge code points through `compile` and `compileSQL`, and lone
+surrogates refused by each entry point). The other suites unchanged.

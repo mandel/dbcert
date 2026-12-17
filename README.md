@@ -151,6 +151,9 @@ db.exec("select name from emp where name like 'A%';");
   (`a`, `x` for `a as x`, `a + b` for an unnamed expression). Integers
   are numbers, and a `RangeError` beyond ±(2^53 − 1); `new DBCert({
   integers: 'bigint' })` returns bigints instead.
+* Text, in the SQL and in parameters, must be well-formed Unicode: a
+  string with a lone surrogate has no UTF-8 form for the compiler, and is
+  a `TypeError` rather than silently altered (DECISIONS D49).
 * SQL dbcert does not accept is an `SQLError` with the compiler's
   explanation, which names the construct, and gives the line and column
   in the text passed to `exec` or `compile` for a syntax error

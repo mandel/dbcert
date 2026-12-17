@@ -109,7 +109,7 @@ Pull requests into `next`, one per step.
 | Step | Status | Notes |
 |---|---|---|
 | The `src/tests` corpus through the library | **PR** | `src/tests/test_corpus.mjs` (D48): for each of the 78 corpus queries, `parse` and `prepare` give the command line's golden code byte for byte, or its golden refusal message (8); `DBCert.exec` gives the golden rows for the 20 with a database. The golden-rows check moves there from `test_lib.mjs`. |
-| Property tests for marshalling round-trips | to do | |
+| Property tests for marshalling round-trips | **PR** | `src/tests/test_properties.mjs` (D49), 11 fast-check properties: rows, bigints, table and value parameters, `where` on text and integers, `insert` and `update`, Unicode. They found that js_of_ocaml's string conversions lose U+10FC00–U+10FFFF going in and U+D7FF coming out; `dbcertJS.ml` now uses the engine's UTF-8 codec, and refuses text with a lone surrogate. |
 | Differential tests against SQLite (better-sqlite3), and alasql where semantics agree | to do | |
 | GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | to do | |
 

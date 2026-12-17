@@ -47,21 +47,50 @@
 
 open Js_of_ocaml
 
-let ok s = Js.Unsafe.obj [| ("ok", Js.Unsafe.inject (Js.string s)) |]
-let error s = Js.Unsafe.obj [| ("error", Js.Unsafe.inject (Js.string s)) |]
+(* Strings, between JavaScript (UTF-16) and OCaml (UTF-8).  The
+   conversions of js_of_ocaml 5.6 (caml_utf8_of_utf16 and
+   caml_utf16_of_utf8 in its runtime's mlBytes.js) are each off by one at
+   the edge of the surrogates: going in, U+10FC00 to U+10FFFF become two
+   U+FFFD each; coming out, U+D7FF becomes U+FFFD (DECISIONS D49).  These
+   use the JavaScript engine's own UTF-8 codec instead.  A string with a
+   lone surrogate is not Unicode text, and has no UTF-8 form: [to_utf8]
+   gives [None] for it, where js_of_ocaml would put U+FFFD. *)
+let encode : Js.js_string Js.t -> Js.js_string Js.t Js.opt =
+  Js.Unsafe.js_expr
+    "(function (s) { try { return unescape(encodeURIComponent(s)); } catch (e) { return null; } })"
+
+let decode : Js.js_string Js.t -> Js.js_string Js.t Js.opt =
+  Js.Unsafe.js_expr
+    "(function (b) { try { return decodeURIComponent(escape(b)); } catch (e) { return null; } })"
+
+let to_utf8 (s : Js.js_string Js.t) : string option =
+  Option.map Js.to_bytestring (Js.Opt.to_option (encode s))
+
+(* An OCaml string as JavaScript.  The strings dbcert makes are UTF-8;
+   should one not be, js_of_ocaml's conversion replaces what is not. *)
+let of_utf8 (s : string) : Js.js_string Js.t =
+  Js.Opt.get (decode (Js.bytestring s)) (fun () -> Js.string s)
+
+let not_unicode what = what ^ " is not well-formed Unicode: it has a lone surrogate"
+
+let ok s = Js.Unsafe.obj [| ("ok", Js.Unsafe.inject (of_utf8 s)) |]
+let error s = Js.Unsafe.obj [| ("error", Js.Unsafe.inject (of_utf8 s)) |]
 
 let compile_sql (sql : Js.Unsafe.any) =
   if Js.typeof sql <> Js.string "string" then
     error "compileSQL: the argument must be a string"
   else
-    match Dbcert_lib.compile_sql (Js.to_string (Js.Unsafe.coerce sql)) with
+    match to_utf8 (Js.Unsafe.coerce sql) with
+    | None -> error (not_unicode "compileSQL: the SQL")
+    | Some sql ->
+    match Dbcert_lib.compile_sql sql with
     | Ok js -> ok js
     | Error e -> error (Dbcert_lib.string_of_error e)
     | exception Stack_overflow ->
         error "compileSQL: the query is too deeply nested (stack overflow)"
     | exception e -> error ("compileSQL: " ^ Printexc.to_string e)
 
-let js_string s = Js.Unsafe.inject (Js.string s)
+let js_string s = Js.Unsafe.inject (of_utf8 s)
 
 let string_of_column_type = function
   | Dbcert_lib.Int -> "int"
@@ -103,7 +132,10 @@ let declare (sql : Js.Unsafe.any) =
   if Js.typeof sql <> Js.string "string" then
     error "declare: the argument must be a string"
   else
-    match Dbcert_lib.declarations (Js.to_string (Js.Unsafe.coerce sql)) with
+    match to_utf8 (Js.Unsafe.coerce sql) with
+    | None -> error (not_unicode "declare: the SQL")
+    | Some sql ->
+    match Dbcert_lib.declarations sql with
     | Ok (tables, queries) ->
         Js.Unsafe.obj
           [| ("ok", Js.Unsafe.inject
@@ -117,7 +149,10 @@ let compile (sql : Js.Unsafe.any) =
   if Js.typeof sql <> Js.string "string" then
     error "compile: the argument must be a string"
   else
-    match Dbcert_lib.compile (Js.to_string (Js.Unsafe.coerce sql)) with
+    match to_utf8 (Js.Unsafe.coerce sql) with
+    | None -> error (not_unicode "compile: the SQL")
+    | Some sql ->
+    match Dbcert_lib.compile sql with
     | Ok c -> Js.Unsafe.obj [| ("ok", Js.Unsafe.inject (js_compiled c)) |]
     | Error e -> error (Dbcert_lib.string_of_error e)
     | exception Stack_overflow ->
@@ -146,7 +181,9 @@ let is_null (v : Js.Unsafe.any) =
   Js.to_bool (Js.Unsafe.fun_call (Js.Unsafe.js_expr "(function (v) { return v === null; })") [| v |])
 let to_string what (v : Js.Unsafe.any) =
   if Js.typeof v <> Js.string "string" then bad "%s must be a string" what;
-  Js.to_string (Js.Unsafe.coerce v)
+  match to_utf8 (Js.Unsafe.coerce v) with
+  | Some s -> s
+  | None -> raise (Bad_argument (not_unicode what))
 let to_list what (v : Js.Unsafe.any) : Js.Unsafe.any list =
   if not (Js.to_bool (Js.Unsafe.fun_call (Js.Unsafe.js_expr "Array.isArray") [| v |])) then
     bad "%s must be an array" what;
@@ -171,7 +208,7 @@ let js_schema (v : Js.Unsafe.any) : Dbcert_lib.table list =
   Array.to_list
     (Array.map
        (fun k ->
-         let t = Js.to_string k in
+         let t = to_string "a table's name" (Js.Unsafe.inject k) in
          { Dbcert_lib.table_name = t; table_columns = js_columns ("table " ^ t) (get v t) })
        keys)
 

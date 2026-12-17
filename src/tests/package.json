@@ -1,0 +1,9 @@
+{
+  "name": "dbcert-tests",
+  "private": true,
+  "description": "Development dependencies of dbcert's JavaScript tests (Phase 5); not the dbcert package.",
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "fast-check": "4.3.0"
+  }
+}

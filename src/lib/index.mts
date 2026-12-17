@@ -232,6 +232,16 @@ function arrayOfRows(name: string, rows: unknown): object[] {
   return rows as object[];
 }
 
+/* Whether a string is Unicode text: no lone surrogate.  One that is not
+ * has no UTF-8 form, so it cannot reach dbcert.js unchanged (D49). */
+const wellFormed = (s: string) => !/\p{Cs}/u.test(s);
+const lone = 'it has a lone surrogate';
+
+function checkSQL(sql: unknown): asserts sql is string {
+  if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
+  if (!wellFormed(sql)) throw new TypeError('dbcert: the SQL is not well-formed Unicode: ' + lone);
+}
+
 /* A value parameter, for `prepare`.  dbcert.js reads an integer into an
  * OCaml int, which has 32 bits there (DECISIONS D35). */
 function tagValue(v: unknown, i: number): Tagged {
@@ -242,7 +252,10 @@ function tagValue(v: unknown, i: number): Tagged {
                         'a table, as in from ?');
   }
   if (typeof v === 'boolean') return { bool: v };
-  if (typeof v === 'string') return { text: v };
+  if (typeof v === 'string') {
+    if (!wellFormed(v)) throw new TypeError('dbcert: ' + param + ' is not well-formed Unicode: ' + lone);
+    return { text: v };
+  }
   if (typeof v === 'number' || typeof v === 'bigint') {
     if (typeof v === 'number' && !Number.isSafeInteger(v)) {
       throw new TypeError('dbcert: ' + param + ' is ' + v +
@@ -382,7 +395,7 @@ export class DBCert {
    * compiles.
    */
   exec(sql: string, params?: Parameter[]): Row[] | number {
-    if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
+    checkSQL(sql);
     const { statements, params: at } = this.#parse(sql);
     const queries = statements.filter(s => s.kind === 'query').length;
     if (queries > 1) {
@@ -427,7 +440,7 @@ export class DBCert {
    * columns are known only from the rows it is given.
    */
   compile(sql: string): Statement {
-    if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
+    checkSQL(sql);
     const { params: at } = this.#onlyQuery(sql, 'compile');
     const schema = this.#schema;
     if (!at.some(p => p.table)) this.#prepare(sql, 0, schema, at.map(() => null));
@@ -445,7 +458,7 @@ export class DBCert {
    * import it, and pass it to `load`.  The query takes no parameters.
    */
   precompile(sql: string): string {
-    if (typeof sql !== 'string') throw new TypeError('dbcert: the SQL must be a string');
+    checkSQL(sql);
     const { params: at } = this.#onlyQuery(sql, 'precompile');
     if (at.length > 0) throw new SQLError('a precompiled query cannot take parameters');
     const plan = ok(this.#compiler.prepare(sql, 0, this.#schema, []));
