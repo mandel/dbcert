@@ -111,8 +111,11 @@ const cases = [
   ['4', 'select sum(b) as x from t where a = 3;', [{ x: n(0) }]],
   ['4', 'select a from t union select b from t;',
         [{ a: n(7) }, { a: n(3) }, { a: null }, { a: n(2) }, { a: null }, { a: n(5) }]],
-  ['4', 'select a from t intersect select b from t;', []],
-  ['4', 'select a from t except select b from t;', [{ a: null }, { a: n(3) }, { a: n(7) }]],
+  ['4', 'select a from t intersect select b from t;', [{ a: null }]],
+  ['4', 'select a from t except select b from t;', [{ a: n(3) }, { a: n(7) }]],
+  ['4', 'select a from t intersect select a from t where a = 7;', [{ a: n(7) }]],
+  ['4', 'select a, max(b) as x from t where a = 3 group by a;', [{ a: n(3), x: n(0) }]],
+  ['4', 'select a from t group by a having max(b) = 0;', [{ a: n(3) }]],
 ];
 
 async function main() {

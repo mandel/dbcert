@@ -331,8 +331,9 @@ means nothing tells the user.
 | `avg(a)` | integer division by the size of the group, NULLs included: `avg` of 2, NULL, 5 is 2 | 3.5 | verified translation (`TnullATN.v`) | yes |
 | an aggregate without `group by` over no rows: `select count(*) ... where false` | no row | one row: 0 (`count`), NULL (`sum`) | verified semantics | yes |
 | `union` | keeps duplicates, like `union all` | removes duplicates | verified semantics | yes |
-| `intersect`, `except` with NULLs | a NULL never matches a NULL | NULLs match in set operations | verified semantics | yes |
+| `intersect`, `except` | keep duplicates, like `intersect all` and `except all`: a row that is m times on the left and n times on the right is min(m, n) and max(0, m − n) times in the result; a NULL matches a NULL, as in SQL | remove duplicates | verified semantics: Q*cert's bag minimum and difference (`OpBagMin`, `OpBagDiff`) | yes |
 | `sum(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `sum` drops the NULLs, then adds what is left (`TnullATN.v`) | yes |
+| `max(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `max` drops the NULLs, and the maximum of no integer is 0 (`TnullATN.v`, Q*cert's `bnummax`) | yes |
 
 Every query in this table was also run with its NULLs passed in the
 verified encoding (§2) instead of `{ $right: null }`, with the same
@@ -344,6 +345,14 @@ changing that semantics, not the glue. The cases where the semantics
 gives no meaning at all (string order, `like`, boolean equality, mixed
 types), which used to be in this table, are now rejected at compile time
 (§3, D41).
+
+Until DECISIONS D50, the `intersect`/`except` row read "a NULL never
+matches a NULL", and `having max(b) = 0` dropped the group whose maximum
+was 0. Neither was the semantics: both came from bugs in Q*cert's
+JavaScript runtime, which runs the generated code and is trusted, not
+verified. The fix is `upstream/qcert-js-bag-operations.patch`, and
+`src/tests/test_runtime.mjs` checks the runtime's operators against
+their Coq definitions.
 
 ## 5. Practical limits
 

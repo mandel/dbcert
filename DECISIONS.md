@@ -1992,3 +1992,61 @@ The other ten properties found nothing at 1000 cases each.
 per property (about 25 s). `test_dbcert_js.js` 41 of 41 (2 new: the
 edge code points through `compile` and `compileSQL`, and lone
 surrogates refused by each entry point). The other suites unchanged.
+
+### D50. Three bugs in Q*cert's JavaScript runtime (Phase 5)
+
+**Problem.** The differential tests (D52) compare dbcert's results with
+SQLite's. Their first runs found results that depended on the order of
+the input rows: `select a, b from t intersect select c, d from u` kept
+or dropped a row depending on where a row of NULLs sat in `u`. Those
+results did not come from the verified compiler: the generated code
+calls Q*cert's JavaScript runtime, which is trusted, and the operators
+SQL compiles to are defined in Coq (Q*cert's `Utils/Bag.v`), so the
+runtime has to compute the same. Three of its functions did not.
+
+* `compare` is not a total order. On two objects whose field sets
+  differ, it returned -1 whichever came first: `{$left: x}` against
+  `{$right: y}`, which is a value against a NULL, was -1 both ways.
+  `minus` and `min`, what `except` and `intersect` compile to
+  (`OpBagDiff`, `OpBagMin`), sort both bags with it and merge them, so
+  their results depended on the input order. DATA-MODEL §4 recorded one
+  such result as the semantics ("a NULL never matches a NULL").
+* `min` keeps the right-hand element after a match, so every copy on the
+  left matched the same copy on the right: `min([x, x], [x])` was
+  `[x, x]`, where `bmin` gives the minimum of the multiplicities, `[x]`.
+* `natMax` and `natMin` start from `content[0] || 0`, the number 0, not
+  the BigInt `0n`, when the bag is empty or its first element is `0n`.
+  `equal(0, 0n)` is false, so `having max(b) = 0` dropped the group
+  whose maximum was 0, or whose `b` was NULL in every row.
+
+**Decision.** Fix the runtime where it lives, in Q*cert, rather than
+patch it in dbcert: `upstream/qcert-js-bag-operations.patch`, against
+the `next` branch of the `mandel/qcert` fork. `compare` orders two
+objects lexicographically on their sorted (field, value) pairs, then on
+their number of fields; it still returns 0 exactly when the fields and
+the values agree, so `equal`, and what is built on it (`distinct`,
+grouping, `contains`), is unchanged. `min` advances past the element it
+matched, as `minus` and `max` do. `natMin` and `natMax` start from `0n`
+on the empty bag, as Coq's `bnummin` and `bnummax` do, and from the
+first element otherwise. dbcert links the runtime from the findlib
+package `coq-qcert.runtime.javascript` (D30), so it picks the fix up
+once Q*cert's `next` has it; nothing in dbcert's sources changes.
+
+`src/tests/test_runtime.mjs`, run by `make -C src test-properties`,
+checks the runtime that `dbcert.js` links against the Coq definitions,
+with fast-check: `compare` is antisymmetric and transitive, and 0
+exactly on equal values; `union`, `minus`, `min` and `max` give each
+value m + n, max(0, m − n), min(m, n) and max(m, n) times; `natMax`,
+`natMin` and `natSum` agree with `bnummax`, `bnummin` and the sum. On
+the runtime before the fix, 7 of its 10 properties fail; after it, none.
+
+DATA-MODEL §4 now says what the semantics says: `intersect` and
+`except` keep duplicates, like `intersect all` and `except all`, and
+match NULLs with NULLs, as SQL's set operations do; and `max` of a
+group that is NULL in every row is 0, a row that was missing.
+
+**Checked.** With the patched runtime installed: `test_runtime.mjs` 10
+of 10 at 1000 cases per property; `test_data_model.js` 71 of 71 (the
+two `intersect`/`except` rows corrected, three new: duplicates kept by
+`intersect`, `max` of NULLs, `having max(b) = 0`). The other suites
+unchanged. `.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
