@@ -116,6 +116,11 @@ const cases = [
   ['4', 'select a from t intersect select a from t where a = 7;', [{ a: n(7) }]],
   ['4', 'select a, max(b) as x from t where a = 3 group by a;', [{ a: n(3), x: n(0) }]],
   ['4', 'select a from t group by a having max(b) = 0;', [{ a: n(3) }]],
+  // §3 Grammar: the precedence of the set operations (D51)
+  ['3', 'select a from t except select a from t where a = 7 union select a from t where a = 7;',
+        [{ a: n(3) }, { a: null }, { a: n(7) }]],
+  ['3', 'select a from t where a = 7 intersect select a from t where a = 3 union select a from t where a = 3;',
+        [{ a: n(3) }]],
 ];
 
 async function main() {

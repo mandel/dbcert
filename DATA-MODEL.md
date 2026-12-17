@@ -155,7 +155,10 @@ pred       ::= "=" | "<>" | "<" | ">" | "<=" | ">=" | "like"
 ```
 
 Precedence, loosest first: `or`, `and`, `not`, then `+ -`, `* / %`,
-`^`; all left-associative except `not`. Note what the grammar leaves out:
+`^`; all left-associative except `not`. Between queries, `intersect`
+binds more tightly than `union` and `except`, which are left-associative,
+as in SQL: `q1 union q2 except q3` is `(q1 union q2) except q3` (D51;
+before it, all three were right-associative). Note what the grammar leaves out:
 `having` and `order by` exist only after `group by`; there is no `from`-less
 `select`, no `case`, no `cast`, no function call other than the five
 aggregates, no `join` keyword (join by listing tables in `from`), no

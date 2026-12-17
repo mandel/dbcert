@@ -2050,3 +2050,38 @@ of 10 at 1000 cases per property; `test_data_model.js` 71 of 71 (the
 two `intersect`/`except` rows corrected, three new: duplicates kept by
 `intersect`, `max` of NULLs, `having max(b) = 0`). The other suites
 unchanged. `.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D51. The precedence of union, intersect and except (Phase 5)
+
+**Problem.** The differential tests (D52), once they chained set
+operations, found that SQLToNRACert's parser grouped them to the right:
+`q1 union q2 except q3` was `q1 union (q2 except q3)`, and `q1
+intersect q2 union q3` was `q1 intersect (q2 union q3)`. SQL makes
+`union` and `except` left-associative, and `intersect` bind more
+tightly, so both queries mean something else there, and the results
+differed silently. The cause is in `sql_parser.mly`: the rule `expr:
+expr setop expr` reaches the operator through the nonterminal `setop`,
+so no precedence can apply to it; menhir reports a shift/reduce
+conflict and resolves it by shifting.
+
+**Decision.** Fix the grammar, in SQLToNRACert:
+`upstream/sqltonracert-setop-precedence.patch`, against the `next`
+branch of the `mandel/sqltonracert` mirror. `setop` becomes `%inline`,
+so that the rule carries the operator's token, and `%left UNION EXCEPT`
+and `%left INTERSECT` give the three SQL's precedence. The conflict
+goes. The four that remain predate it, all at a `)`, between a
+parenthesised condition and a parenthesised term or `not`; one of them
+is why `true` cannot come right before a `)` (D52). A query with one set operation, or with parentheses, parses as
+before, and that is every query in SQLToNRACert's `Test.v` and in
+dbcert's corpus. dbcert links the front end by findlib package (D33) and
+picks the fix up from there.
+
+DATA-MODEL §3 states the precedence; `test_data_model.js` has two
+queries whose result depends on it.
+
+**Checked.** With the patched front end installed: each of the nine
+chains of two set operations gives the rows of its SQL grouping written
+with parentheses; the differential tests, with chains of up to three
+operations, agree with SQLite; `test_data_model.js` 73 of 73; the other
+suites, including the corpus's golden code, unchanged. `.v` files
+touched: 0. `Admitted` / `admit.`: 0 / 0.
