@@ -42,7 +42,9 @@
 // alasql runs the queries whose meaning it shares with SQL: their SQLite
 // model, on tables without NULLs, unless the model uses one of the
 // constructs listed in alasqlSkips, each with the difference that rules
-// it out.
+// it out.  Two of those are alasql bugs, where dbcert and SQLite agree
+// with SQL and alasql does not (AlaSQL issues 1414 and 1416): alasql is
+// not the reference, SQL is.
 
 import assert from 'node:assert';
 import path from 'node:path';
@@ -164,7 +166,8 @@ function runAlasql(sql, tables) {
 //
 // term    {k: 'col', alias, name, ty} | {k: 'int', v} | {k: 'str', v}
 //       | {k: 'bool', v} | {k: 'null'} | {k: 'bin', op, l, r} | {k: 'neg', e}
-//       | {k: 'agg', f, e}               (e is null for count(*))
+//       | {k: 'agg', f, e, outer}        (e is null for count(*); outer: e has
+//                                         only columns of an enclosing query)
 // formula {k: 'true'} | {k: 'cmp', op, l, r} | {k: 'and' | 'or', l, r}
 //       | {k: 'not', f} | {k: 'in', not, lhs: [term], q} | {k: 'exists', q}
 //       | {k: 'quant', op, all, l, q}
@@ -204,14 +207,19 @@ function renderTerm(t, d) {
     case 'agg': {
       const e = t.e && renderTerm(t.e, d);
       if (d === 'dbcert') return `${t.f}(${e ?? '*'})`;
+      // The size of the group.  An aggregate of an enclosing query's
+      // columns is that query's, as in SQL, and so is its group; count(*)
+      // would count the subquery's rows, so it counts e's rows instead.
+      if (t.outer) used.add("an aggregate of an enclosing query's columns");
+      const size = t.outer ? `count(coalesce(${e}, 0))` : 'count(*)';
       switch (t.f) {
         // §4: count(e) is the size of the group, NULLs included.
-        case 'count': return 'count(*)';
+        case 'count': return size;
         // §4: sum(e) over a group where e is NULL in every row is 0.
         case 'sum': return `coalesce(sum(${e}), 0)`;
         // §4: avg(e) is the sum of the non-NULL values divided, as integers
         // rounding toward 0, by the size of the group, NULLs included.
-        case 'avg': used.add('integer division'); return `(coalesce(sum(${e}), 0) / count(*))`;
+        case 'avg': used.add('integer division'); return `(coalesce(sum(${e}), 0) / ${size})`;
         // §4: max(e) over a group where e is NULL in every row is 0.
         case 'max': return `coalesce(max(${e}), 0)`;
       }
@@ -395,30 +403,39 @@ function generator(r) {
   }
 
   // A select; tys, if given, are the types of its columns.  outer are the
-  // scopes of the enclosing queries, for correlation.
-  function select(outer, depth, tys, allowAgg = true, top = false) {
+  // scopes of the enclosing queries, for correlation.  outerAgg are those
+  // of a grouped query whose having this select is in: its having may
+  // aggregate their columns, an aggregate of the enclosing query.
+  function select(outer, depth, tys, allowAgg = true, top = false, outerAgg = []) {
     const froms = Array.from({ length: r.chance(0.3) ? 2 : 1 }, () => fromItem(depth));
     const local = froms.map(f => f.scope);
     const scopes = [...local, ...outer];
     const q = { k: 'select', items: [], from: froms.map(f => f.item), where: null, group: [], having: null };
     if (r.chance(0.7)) q.where = formula(scopes, Math.min(depth, 2), top);
     const types = tys ?? Array.from({ length: r.int(1, 3) }, () => r.pick(['int', 'int', 'text', 'bool']));
-    const agg = allowAgg && r.chance(0.3) && types.includes('int');
+    const agg = allowAgg && (outerAgg.length > 0 || r.chance(0.3)) && types.includes('int');
     if (!agg) {
       q.items = types.map((ty, i) => ({ t: termOf(ty, scopes, 1, true), as: 'c' + (i + 1), ty }));
       return q;
     }
     // Grouped: the columns of the result are grouping columns and
-    // aggregates; the aggregates take columns of this query only.
+    // aggregates; the aggregates take columns of this query only, except
+    // in having, which may aggregate outerAgg's.
     const groupable = ty => colsOf(local, ty);
-    const aggregate = () => {
+    const aggregate = (outerOk = false) => {
+      const enclosing = outerOk ? intCols(outerAgg) : [];
+      if (enclosing.length && r.chance(0.6)) {
+        const col = r.pick(enclosing);
+        const e = r.chance(0.6) ? col : { k: 'bin', op: r.pick(['+', '-', '*']), l: col, r: intTerm(outerAgg, 0, true) };
+        return { k: 'agg', f: r.pick(['count', 'sum', 'avg', 'max']), e, outer: true };
+      }
       const f = r.pick(['count', 'count', 'sum', 'avg', 'max']);
       if (f === 'count' && r.chance(0.5)) return { k: 'agg', f, e: null };
       const cols = intCols(local);
       const e = cols.length ? (r.chance(0.7) ? r.pick(cols) : intTerm(local, 1, true)) : { k: 'int', v: 1 };
       return { k: 'agg', f, e: containsAgg(e) ? r.pick(cols) : e };
     };
-    const grouped = r.chance(0.6);
+    const grouped = outerAgg.length > 0 || r.chance(0.6);
     q.items = types.map((ty, i) => {
       const cols = groupable(ty);
       let t;
@@ -431,8 +448,17 @@ function generator(r) {
       const cols = [...groupable('int'), ...groupable('text')];
       if (cols.length) q.group.push(r.pick(cols));
     }
-    if (q.group.length > 0 && r.chance(0.4)) {
-      q.having = { k: 'cmp', op: r.pick(['=', '<>', '<', '<=', '>', '>=']), l: aggregate(), r: { k: 'int', v: r.int(-1, 3) } };
+    if (q.group.length > 0 && (outerAgg.length > 0 || r.chance(0.4))) {
+      q.having = { k: 'cmp', op: r.pick(['=', '<>', '<', '<=', '>', '>=']), l: aggregate(true), r: { k: 'int', v: r.int(-1, 3) } };
+    }
+    // A subquery in having, which may aggregate this query's columns
+    // (AlaSQL issue 1416).  Outside its aggregates it sees only this
+    // query's grouping columns, as SQL requires.
+    if (q.group.length > 0 && depth > 0 && r.chance(0.25)) {
+      const grouping = local.map(s => ({ alias: s.alias, cols: s.cols.filter(c => q.group.some(g => g.alias === s.alias && g.name === c.name)) }));
+      const ex = { k: 'exists', q: select([...grouping, ...outer], depth - 1, null, true, false, local) };
+      const f = r.chance(0.3) ? { k: 'not', f: ex } : ex;
+      q.having = q.having ? { k: r.pick(['and', 'or']), l: q.having, r: f } : f;
     }
     // Without group by, no column may sit next to an aggregate.
     if (q.group.length === 0) q.items = q.items.map(i => (i.t.k === 'agg' ? i : { ...i, t: aggregateOfType(i.ty, aggregate) }));
@@ -465,8 +491,9 @@ function generator(r) {
 
 // ---------------------------------------------------------------------------
 // The hand-written queries: SQL that SQLite runs as written, or
-// { sql, sqlite, row }, where sqlite is the model and row the §4 row (or
-// the construct SQLite lacks) it follows.
+// { sql, sqlite, row, skip }, where sqlite is the model, row the §4 row
+// (or the construct SQLite lacks) it follows, and skip the alasqlSkips
+// entries it falls under that its text does not show.
 
 const empty0 = ' group by null having count(*) > 0';
 const anyAll = (l, op, all, sub, col, rest = '') => ({
@@ -565,6 +592,22 @@ const hand = [
   { sql: 'select x.a as a, sum(x.a * x.b) as m from t x where x.b = x.b group by x.a', sqlite: 'select x.a as a, coalesce(sum(x.a * x.b), 0) as m from t x where x.b = x.b group by x.a', row: 'sum of NULLs' },
   { sql: 'select x.s as s, max(x.b) as v from t x group by x.s', sqlite: 'select x.s as s, coalesce(max(x.b), 0) as v from t x group by x.s', row: 'max of NULLs' },
   { sql: 'select x.a as a from t x group by x.a having max(x.b) = 0', sqlite: 'select x.a as a from t x group by x.a having coalesce(max(x.b), 0) = 0', row: 'max of NULLs' },
+  // Two of alasql's bugs, where dbcert gives SQL's result, as SQLite does.
+  // AlaSQL issue 1414: a not in (S) is UNKNOWN, not true, when S has a
+  // NULL (alasql runs on tables without NULLs only, so never meets it).
+  'select x.a as a from t x where x.a not in (select y.d as d from u y)',
+  // AlaSQL issue 1416: an aggregate of an enclosing query's columns is an
+  // aggregate of that query, over its group (here, the rows of t with
+  // that a), not over the subquery's.
+  { sql: 'select x.a as a from t x group by x.a having exists (select y.c as c from u y group by y.c having sum(1 + 0 * x.b) = 2)',
+    sqlite: 'select x.a as a from t x group by x.a having exists (select y.c as c from u y group by y.c having coalesce(sum(1 + 0 * x.b), 0) = 2)',
+    row: 'sum of NULLs', skip: ["an aggregate of an enclosing query's columns"] },
+  { sql: 'select x.a as a from t x group by x.a having exists (select y.c as c from u y group by y.c having count(x.b) = 2)',
+    sqlite: 'select x.a as a from t x group by x.a having exists (select y.c as c from u y group by y.c having count(coalesce(x.b, 0)) = 2)',
+    row: 'count(a) counts the NULLs', skip: ["an aggregate of an enclosing query's columns"] },
+  { sql: 'select x.s as s from t x group by x.s having not exists (select y.c as c from u y where y.e = x.s group by y.c having avg(x.a) >= y.c)',
+    sqlite: 'select x.s as s from t x group by x.s having not exists (select y.c as c from u y where y.e = x.s group by y.c having coalesce(sum(x.a), 0) / count(coalesce(x.a, 0)) >= y.c)',
+    row: 'avg', skip: ["an aggregate of an enclosing query's columns"] },
   { sql: 'select x.a as a from t x union select y.c as a from u y', sqlite: 'select x.a as a from t x union all select y.c as a from u y', row: 'union' },
   { sql: 'select x.a as a, x.s as s from t x union select y.c as a, y.e as s from u y', sqlite: 'select x.a as a, x.s as s from t x union all select y.c as a, y.e as s from u y', row: 'union' },
   // intersect and except, with duplicates and NULLs on both sides
@@ -615,8 +658,13 @@ const alasqlSkips = [
   // The §4 empty-aggregate model, group by null having count(*) > 0.
   ['group by a constant', /group by null/],
   // alasql's logic is two-valued: where SQL's a = null is UNKNOWN, and
-  // so is its negation, alasql's not (a = null) holds.
+  // so is its negation, alasql's not (a = null) holds.  (So is its
+  // not in, AlaSQL issue 1414, which is why it gets no NULLs in tables.)
   ['null literals', /\bnull\b/],
+  // AlaSQL issue 1416: alasql takes an aggregate of an enclosing query's
+  // columns, in a subquery, over the subquery's group, not over the
+  // enclosing query's; SQL, SQLite and dbcert take the latter.
+  ["an aggregate of an enclosing query's columns", /^$/],
 ];
 
 // ---------------------------------------------------------------------------
@@ -649,9 +697,9 @@ function compare({ name, sql, model, features }, tables, label, alasqlToo) {
     return;
   }
   if (!alasqlToo) return;
-  const skip = alasqlSkips.find(([k]) => features.has(k));
-  if (skip) {
-    alasqlSkipped.set(skip[0], (alasqlSkipped.get(skip[0]) ?? 0) + 1);
+  const skips = alasqlSkips.filter(([k]) => features.has(k));
+  if (skips.length > 0) {
+    for (const [k] of skips) alasqlSkipped.set(k, (alasqlSkipped.get(k) ?? 0) + 1);
     return;
   }
   let other;
@@ -667,8 +715,9 @@ function compare({ name, sql, model, features }, tables, label, alasqlToo) {
 }
 
 const tests = handTests();
-for (const { name, sql, sqlite } of tests) {
-  const test = { name, sql, model: sqlite, features: new Set(alasqlSkips.filter(([, re]) => re.test(sqlite)).map(([k]) => k)) };
+for (const { name, sql, sqlite, skip = [] } of tests) {
+  const features = new Set([...alasqlSkips.filter(([, re]) => re.test(sqlite)).map(([k]) => k), ...skip]);
+  const test = { name, sql, model: sqlite, features };
   compare(test, fixed, 'tables with NULLs', false);
   compare(test, fixedNoNulls, 'tables without NULLs', true);
   compare(test, empty, 'empty tables', false);
@@ -690,6 +739,7 @@ for (let i = 0; i < generatedCount; i++) {
 console.log(`\n${tests.length} hand-written and ${generatedCount} generated queries (seed ${seed}): ` +
   `${checks} comparisons with SQLite (${nonEmpty} with rows), ${alasqlRuns} with alasql, ${failures} failures`);
 if (alasqlSkipped.size) {
-  console.log('not run on alasql: ' + [...alasqlSkipped].map(([k, n]) => `${n} (${k})`).join(', '));
+  console.log('not run on alasql, by reason (a query can have several): ' +
+    [...alasqlSkipped].map(([k, n]) => `${k} ${n}`).join(', '));
 }
 process.exit(failures ? 1 : 0);

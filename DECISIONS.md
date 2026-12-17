@@ -2100,15 +2100,18 @@ in the results.
 `make -C src test-differential` (`QUERIES=` generated queries, 300 by
 default, from `SEED=`).
 
-* **Queries.** 87 hand-written, and generated ones from a seeded
+* **Queries.** 91 hand-written, and generated ones from a seeded
   generator over DATA-MODEL §3: joins, subqueries in `from` and
   correlated ones in conditions, `in` and `not in` on one or two
   columns, `exists`, `any` and `all`, NULL literals and three-valued
   logic, `+`, `-`, `*` and unary minus, `group by` and `having` with
-  `count`, `sum`, `avg` and `max`, and `union`, `intersect` and
+  `count`, `sum`, `avg` and `max`, `exists` subqueries in `having` whose
+  own `having` aggregates the enclosing query's columns (an aggregate of
+  the enclosing query, over its group, as in SQL), and `union`, `intersect` and
   `except`, chained up to three with SQL's parentheses and some
-  redundant ones. Of the 400 queries of one run, 104 have a set
-  operation (44 a chain), 92 a `group by`, 84 `any` or `all`. Every
+  redundant ones. Of the 400 queries of one run, 92 have a set
+  operation (37 two or more), 81 a `group by`, 82 `any` or `all`, 10 an
+  aggregate of the enclosing query's columns. Every
   column is qualified by a unique alias, so that scoping is not in
   question. Each query runs on three databases: fixed tables with NULLs
   in every column and duplicate rows, and random ones with and without
@@ -2118,7 +2121,9 @@ default, from `SEED=`).
   documents, SQLite runs a model of the query rather than the query:
   `count(e)` becomes `count(*)`; `sum(e)` and `max(e)` become
   `coalesce(..., 0)`; `avg(e)` becomes `coalesce(sum(e), 0) / count(*)`,
-  integer division rounding toward 0 as Coq's `Z.quot`; an aggregate
+  integer division rounding toward 0 as Coq's `Z.quot` (for an aggregate
+  of the enclosing query's columns, `count(coalesce(e, 0))` in place of
+  `count(*)`, which would count the subquery's rows); an aggregate
   without `group by` gets `group by null having count(*) > 0`, so no
   row over no input; `union` becomes `union all`; `intersect` and
   `except` become their `all` forms, written with `row_number()`, NULLs
@@ -2133,8 +2138,23 @@ default, from `SEED=`).
   `any`/`all` and tuple-`in` models, `group by` a constant, or a NULL
   literal (alasql's logic is two-valued: `not (a = null)` holds); nor
   the `select * from (...)` around a chained set operation, inside which
-  alasql cannot see the enclosing query's columns. That leaves 212 of
-  the default run's comparisons.
+  alasql cannot see the enclosing query's columns; nor an aggregate of
+  the enclosing query's columns (below). That leaves 212 of the default
+  run's comparisons.
+* **alasql's bugs.** Two open alasql issues are cases where dbcert, and
+  SQLite, give SQL's result and alasql does not, so alasql is not
+  trusted there. [AlaSQL#1414](https://github.com/AlaSQL/alasql/issues/1414):
+  `a not in (select b ...)` holds for `a = 1` when the subquery's only
+  row is NULL, where SQL makes it UNKNOWN; alasql never gets a table
+  with a NULL, so never meets it. [AlaSQL#1416](https://github.com/AlaSQL/alasql/issues/1416):
+  in `select a1 from t1 group by a1 having exists (select a2 from t2
+  group by a2 having sum(1 + 0 * b1) = 2)`, `sum(1 + 0 * b1)` only
+  has columns of `t1`, so it is an aggregate of the enclosing query,
+  over the group of `a1`, and the answer is the `a1` with two rows;
+  alasql takes it over the subquery's group and answers `[]`. Both are
+  hand-written queries here, on our tables, compared with SQLite; with
+  alasql's skip for the second removed, its two hand-written queries
+  fail against alasql, as the issue says.
 * The generator leaves out the four refusals below, so that a run tests
   results rather than finding the same refusals again.
 
@@ -2165,10 +2185,14 @@ SQLite throughout. Everything else they found was outside it:
   loud. Better messages, and the grammar conflict, are left for later.
 
 **Checked.** With the patched runtime (D50) and front end (D51)
-installed: the default run, 87 hand-written and 300 generated queries,
-gives 1161 comparisons with SQLite, 724 of them with rows, and 212 with
-alasql, all equal, in about 35 s. Seeds 1 to 8, with 400 or 500
-generated queries each, also agree everywhere. `test_data_model.js` 81
+installed: the default run, 91 hand-written and 300 generated queries,
+gives 1173 comparisons with SQLite, 693 of them with rows, and 212 with
+alasql, all equal, in about two minutes on four busy cores (the run
+before the aggregates of enclosing columns took 1 min 22 s on the same
+machine at the same time, and 35 s idle). Seeds 1 to 3 with 300
+generated queries also agree everywhere, with 8 to 14 comparisons each
+of an aggregate of the enclosing query's columns; before those, seeds 1
+to 8 with 400 or 500 did. `test_data_model.js` 81
 of 81 (8 new: the four refusals, two queries next to them that
 compile, and the tuple `in`). The other suites unchanged. `.v` files
 touched: 0. `Admitted` / `admit.`: 0 / 0.
