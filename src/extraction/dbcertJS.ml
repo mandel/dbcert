@@ -306,15 +306,16 @@ let commonjs : bool =
         && typeof module.exports === 'object'")
 
 (* js_of_ocaml's runtime, when it starts, sets two globals of its own:
-   [jsoo_create_file], an API for creating pseudo-files, and
-   [caml_fs_tmp], the list of files to create at start-up.  Its
-   file-system initialisation reads them once and nothing reads them
-   afterwards; the compiler does no I/O.  They are removed, so that
-   loading dbcert.js leaves only [dbcert] in a browser, and nothing under
-   CommonJS (DECISIONS D43). *)
+   [jsoo_create_file], an API for creating pseudo-files, and the list of
+   files to create at start-up, [caml_fs_tmp] (js_of_ocaml 5) or
+   [jsoo_fs_tmp] (js_of_ocaml 6).  Its file-system initialisation reads
+   them once and nothing reads them afterwards; the compiler does no I/O.
+   They are removed, so that loading dbcert.js leaves only [dbcert] in a
+   browser, and nothing under CommonJS (DECISIONS D43, D53). *)
 let () =
-  Js.Unsafe.delete Js.Unsafe.global (Js.string "jsoo_create_file");
-  Js.Unsafe.delete Js.Unsafe.global (Js.string "caml_fs_tmp")
+  List.iter
+    (fun g -> Js.Unsafe.delete Js.Unsafe.global (Js.string g))
+    [ "jsoo_create_file"; "caml_fs_tmp"; "jsoo_fs_tmp" ]
 
 let () =
   let compile_sql = Js.Unsafe.inject (Js.wrap_callback compile_sql) in
