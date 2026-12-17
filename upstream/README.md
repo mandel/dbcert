@@ -13,7 +13,9 @@ Each patch is against the upstream commit named in its header.
 | `qcert-opam-rocq9.patch` | Q*cert (fork `mandel/qcert`) | `next` (then `qcert-master-e112de6d`) @ 27555a6 | merged as [mandel/qcert#3](https://github.com/mandel/qcert/pull/3) (2026-12-14): `coq-qcert.opam` for Rocq 9 |
 | `sqltonracert-frontend-lib.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ 813165f | on `next` as fb6ff71 (2026-12-16): builds the nine Rocq-free front-end modules as the findlib package `plugins_datacert.frontend` (module `Sql_frontend`), in bytecode and native code, beside the unchanged plugin (DECISIONS D3, D33) |
 | `js_of_ocaml-utf8-surrogates.patch` | js_of_ocaml (`ocsigen/js_of_ocaml`) | 5.6.0, `runtime/js/mlBytes.js` | not proposed; dbcert works around it in `dbcertJS.ml`. Its UTF-16/UTF-8 conversions are off by one at the surrogates: U+10FC00 to U+10FFFF lost going into OCaml, U+D7FF coming out (DECISIONS D49) |
+| `qcert-js-bag-operations.patch` | Q*cert (fork `mandel/qcert`) | `next` @ 1ac2c58 | merged as [mandel/qcert#4](https://github.com/mandel/qcert/pull/4) (2026-12-17, 5855ec1 on `next`): fixes three bugs in the JavaScript runtime, `runtimes/javascript/runtime/qcert-runtime-core.js` only. `compare` is not a total order on objects with different fields, so `minus` and `min` (SQL's `except` and `intersect`) depended on the order of their input; `min` matched every left copy with the same right copy; `natMin`/`natMax` returned the number 0, not `0n`. dbcert's `test_runtime.mjs` and differential tests need it (DECISIONS D50) |
 | `sqltonracert-parameters-dml.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ fb6ff71 | merged as [mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2) (2026-12-17, 6abd2d0 on `next`): the grammar reads `?` (a value, a table in FROM, `table ?`), UPDATE, DELETE and INSERT ... SELECT; the translation to Coq refuses them by name; no `.v` change (DECISIONS D47) |
+| `sqltonracert-setop-precedence.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ 6abd2d0 | merged as [mandel/sqltonracert#3](https://github.com/mandel/sqltonracert/pull/3) (2026-12-17, a258daf on `next`): `sql_parser.mly` parses `union`, `intersect` and `except` with SQL's precedence (`union` and `except` left-associative, `intersect` tighter) instead of all right-associative, which silently changed the result of a chain such as `q1 union q2 except q3`; no `.v` change (DECISIONS D51) |
 
 The first three apply in that order: SQLFormalSemantics needs the ported
 Q*cert, and SQLToNRACert needs both. The two smaller Q*cert patches are
@@ -21,6 +23,9 @@ independent of each other; dbcert's plain `make` needs the first of them
 (DECISIONS D30). dbcert links the SQL front end from the last patch, which
 applies on top of the SQLToNRACert port (D33), and binds parameters and
 plans DML with the grammar of the last one (D47).
+`qcert-js-bag-operations.patch` and `sqltonracert-setop-precedence.patch`
+apply on the current `next` branches of their forks, independently of
+each other; dbcert's test suites expect both (D50, D51).
 
 ## The statement guard
 

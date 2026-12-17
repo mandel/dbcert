@@ -155,7 +155,10 @@ pred       ::= "=" | "<>" | "<" | ">" | "<=" | ">=" | "like"
 ```
 
 Precedence, loosest first: `or`, `and`, `not`, then `+ -`, `* / %`,
-`^`; all left-associative except `not`. Note what the grammar leaves out:
+`^`; all left-associative except `not`. Between queries, `intersect`
+binds more tightly than `union` and `except`, which are left-associative,
+as in SQL: `q1 union q2 except q3` is `(q1 union q2) except q3` (D51;
+before it, all three were right-associative). Note what the grammar leaves out:
 `having` and `order by` exist only after `group by`; there is no `from`-less
 `select`, no `case`, no `cast`, no function call other than the five
 aggregates, no `join` keyword (join by listing tables in `from`), no
@@ -242,6 +245,16 @@ D44). They used to be the typing pass's own words, an OCaml exception
 (`Not_found`), or the refused query printed in SQL algebra
 (`SQLAlg query is ill formed (case 1)`, `not translatable`). The algebra
 is still in the error for OCaml callers, and `dbcert -verbose` prints it.
+
+The differential tests (D52) found four refusals whose message does not
+name the construct yet; each is loud, and none changes a result:
+
+| Construct | Message |
+|---|---|
+| a table aliased by its own name: `from t t` (`from t` and `from t x` compile) | `dbcert cannot compile this query: the verified compiler's check well_formed_q refused it, ...` |
+| `null + e`, `null - e` and `-(null)` in the select list (`e + null` compiles, and all three do in a condition) | `dbcert cannot compile this query: the verified compiler's check is_translatable_q refused it, ...` |
+| a bare `null` in the select list, which the front end types as a boolean: `a in (select null ...)`, or a set operation with an integer column on the other side | `Unsupported: (a) IN (...), comparing integer with boolean. ...` |
+| the condition `true` right before a `)`: `(a = 7 or true)`, `in (select ... where true)`, `not (true)` (`(true or a = 7)` and a final `where true;` parse) | `Syntax error at line 2, column 37, at ")".`, from a conflict in SQLToNRACert's grammar (D51) |
 
 Mistakes in the query get the same treatment. Examples:
 
@@ -331,8 +344,10 @@ means nothing tells the user.
 | `avg(a)` | integer division by the size of the group, NULLs included: `avg` of 2, NULL, 5 is 2 | 3.5 | verified translation (`TnullATN.v`) | yes |
 | an aggregate without `group by` over no rows: `select count(*) ... where false` | no row | one row: 0 (`count`), NULL (`sum`) | verified semantics | yes |
 | `union` | keeps duplicates, like `union all` | removes duplicates | verified semantics | yes |
-| `intersect`, `except` with NULLs | a NULL never matches a NULL | NULLs match in set operations | verified semantics | yes |
+| `intersect`, `except` | keep duplicates, like `intersect all` and `except all`: a row that is m times on the left and n times on the right is min(m, n) and max(0, m − n) times in the result; a NULL matches a NULL, as in SQL | remove duplicates | verified semantics: Q*cert's bag minimum and difference (`OpBagMin`, `OpBagDiff`) | yes |
 | `sum(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `sum` drops the NULLs, then adds what is left (`TnullATN.v`) | yes |
+| `(a, b) in (select ...)`, or `not in`, with a NULL in the tuple or in a row of the subquery | UNKNOWN against that row unless the two are identical, even when another column differs: `(1, 'a') not in (select null, 'b' ...)` is UNKNOWN, and drops the row | FALSE when a column differs, so `not in` keeps the row | verified semantics: `Sql_In` in SQLFormalSemantics (`Formula.v`) | yes |
+| `max(b)` over a group where `b` is NULL in every row | 0 | NULL | verified translation: `max` drops the NULLs, and the maximum of no integer is 0 (`TnullATN.v`, Q*cert's `bnummax`) | yes |
 
 Every query in this table was also run with its NULLs passed in the
 verified encoding (§2) instead of `{ $right: null }`, with the same
@@ -344,6 +359,14 @@ changing that semantics, not the glue. The cases where the semantics
 gives no meaning at all (string order, `like`, boolean equality, mixed
 types), which used to be in this table, are now rejected at compile time
 (§3, D41).
+
+Until DECISIONS D50, the `intersect`/`except` row read "a NULL never
+matches a NULL", and `having max(b) = 0` dropped the group whose maximum
+was 0. Neither was the semantics: both came from bugs in Q*cert's
+JavaScript runtime, which runs the generated code and is trusted, not
+verified. The fix is `upstream/qcert-js-bag-operations.patch`, and
+`src/tests/test_runtime.mjs` checks the runtime's operators against
+their Coq definitions.
 
 ## 5. Practical limits
 

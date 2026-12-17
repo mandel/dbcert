@@ -144,12 +144,22 @@ test-js: test_compile_sql.js dbcert.js lib/index.mjs
 	node tests/test_lib.mjs
 	node tests/test_corpus.mjs
 
-# Property tests of the library's marshalling (DECISIONS D49).  They
-# need fast-check: npm ci --prefix tests, once.  RUNS sets the number of
-# cases per property (100 by default).
+# Property tests of the library's marshalling (DECISIONS D49), and of the
+# runtime's bag operations and aggregates against their Coq definitions
+# (D50).  They need fast-check: npm ci --prefix tests, once.  RUNS sets
+# the number of cases per property (100 by default).
 RUNS=100
 test-properties: dbcert.js lib/index.mjs
 	node tests/test_properties.mjs $(RUNS)
+	node tests/test_runtime.mjs $(RUNS)
+
+# Differential tests against SQLite and alasql (D52): hand-written
+# queries, and QUERIES generated ones from SEED.  They need
+# better-sqlite3 and alasql: npm ci --prefix tests, once.
+QUERIES=300
+SEED=20261217
+test-differential: dbcert.js lib/index.mjs
+	node tests/test_differential.mjs $(QUERIES) $(SEED)
 
 # The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
 # needs dbcert.js at run time, not to build.

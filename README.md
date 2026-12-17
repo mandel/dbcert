@@ -270,7 +270,9 @@ Everything around it is trusted, not proved:
 * Q*cert's JavaScript runtime and `src/runtime/queryExec.mjs`, which run the
   generated code, the `DBCert` library (`src/lib/index.mts`), which
   encodes its input and decodes its results, and the JavaScript engine
-  itself;
+  itself. `src/tests/test_runtime.mjs` checks the runtime's bag
+  operations and aggregates against their Coq definitions; it found
+  three bugs, fixed in Q*cert (DECISIONS D50);
 * `insert`, `update` and `delete` (DECISIONS D46): their planning in
   `src/extraction/sql_prepare.ml`, which makes the query that picks the
   rows and computes the values and checks the literals and parameters
