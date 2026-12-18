@@ -1,0 +1,48 @@
+{
+  "name": "dbcert",
+  "version": "0.1.0",
+  "description": "An in-memory SQL database whose queries are compiled to JavaScript by a compiler verified in Rocq",
+  "keywords": ["sql", "database", "in-memory", "query", "compiler", "verified", "rocq", "coq"],
+  "homepage": "https://github.com/dbcert/dbcert#readme",
+  "bugs": "https://github.com/dbcert/dbcert/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dbcert/dbcert.git"
+  },
+  "license": "Apache-2.0",
+  "contributors": [
+    "Véronique Benzaken <veronique.benzaken@universite-paris-saclay.fr>",
+    "Évelyne Contejean <evelyne.contejean@universite-paris-saclay.fr>",
+    "Houssem Hachmaoui",
+    "Chantal Keller <ckeller@lmf.cnrs.fr>",
+    "Louis Mandel <lmandel@us.ibm.com>",
+    "Avraham Shinnar <shinnar@us.ibm.com>",
+    "Jérôme Siméon <jerome.simeon@docusign.com>"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "prepack": "make -C src js lib"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/lib/index.d.mts",
+      "default": "./src/lib/index.mjs"
+    },
+    "./compiler": {
+      "types": "./src/dbcert.d.ts",
+      "default": "./src/dbcert.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "src/dbcert.js",
+    "src/dbcert.d.ts",
+    "src/lib/index.mjs",
+    "src/lib/index.d.mts",
+    "src/runtime/loader.mjs",
+    "src/runtime/loader.d.mts",
+    "DATA-MODEL.md"
+  ]
+}

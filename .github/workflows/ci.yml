@@ -1,8 +1,8 @@
 # Builds dbcert from a clean opam switch and runs every test suite
 # (DECISIONS D53): the Rocq development and its extraction, the native
 # command line and its golden files, the js_of_ocaml build and the
-# library under Node.js, the property and differential tests, and the
-# library in headless Chromium.
+# library under Node.js, the property and differential tests, the
+# library in headless Chromium, and the npm package.
 #
 # The opam switch is cached.  Its key names the OCaml version, this file,
 # coq-dbcert.opam and the commit each pin-depends entry points to, so a
@@ -142,3 +142,6 @@ jobs:
 
       - name: The library in headless Chromium
         run: opam exec -- make -C src test-browser
+
+      - name: The npm package, from ES modules, CommonJS and TypeScript
+        run: opam exec -- make -C src test-package
