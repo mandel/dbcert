@@ -2438,6 +2438,40 @@ three wrong calls are type errors. 7 checks, 0 failures, on Node.js
 22.23.5 and 24.22.3 with TypeScript 6.0.2. `.v` files touched: 0.
 `Admitted` / `admit.`: 0 / 0.
 
+### D56. The browser demo page (Phase 6)
+
+**Problem.** The brief asks for "a browser demo page (SQL + JSON in,
+result table out)".
+
+**Decision.** `src/demo/index.html` and `src/demo/demo.mjs`, plain HTML
+and an ES module with no dependency and no build step, next to what they
+load: `../dbcert.js` with a `<script>` tag, as a page would, and
+`../lib/index.mjs`. The page has three inputs, as the library has three
+things to give it: CREATE TABLE statements (`db.exec`), the rows as JSON
+(`db.tables`), and the SQL to run (`db.exec`), which may be INSERT,
+UPDATE and DELETE statements before one query. It shows the query's
+rows, NULL marked as such, or, after statements that change tables, the
+count and the tables; an `SQLError` with the compiler's message; and,
+for a query alone, the JavaScript the verified compiler produced
+(`dbcert.compile`), so that what runs can be seen. Seven examples cover
+`group by`, a join, a correlated `not exists`, NULL in a `where`, an
+INSERT, an UPDATE then a query, and an unsupported construct (`like`).
+The page says which part is not verified (INSERT, UPDATE and DELETE).
+
+`demo.mjs` keeps the work in a function, `run`, that touches no page:
+the page calls it, and the test calls it under Node.js for the
+expected output.
+
+It is not in the npm package, which is the library (D55); serving it is
+a static file server on `src/` (README).
+
+**Checked.** A fifth check in `src/tests/test_browser.mjs` opens the
+page in headless Chromium, selects each example, and compares the result
+tables (header and cells), the error message and the compiled code with
+`run` under Node.js: 7 examples, 5 with rows, 1 that changes a table, 1
+error. Looked at in light and dark mode and at a 390-pixel width.
+`.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
+
 ### D57. The README's sections on what is verified, the SQL, size, and rebuilding (Phase 6)
 
 **Problem.** The brief asks for README sections on what is verified and
