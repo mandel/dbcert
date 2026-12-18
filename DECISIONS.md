@@ -2312,3 +2312,66 @@ Node.js 20 is deprecated on the runners.
 dry-run under opam; 4.14.1 is what the development toolchain uses, and
 moving CI to it is now possible. The first run on GitHub is the pull
 request's own.
+
+### D54. Port to Rocq 9.3
+
+**Problem.** The user asked to move everything to Rocq 9.3. The latest
+release is 9.3.1; its standard library is rocq-stdlib 9.2.0, which
+accepts any Rocq from 9.1. Rocq 9.3 needs OCaml 4.14 or later and dune
+3.21 or later.
+
+**Decision.** A new opam switch (OCaml 4.14.2, Rocq 9.3.1, rocq-stdlib
+9.2.0; the solver picks dune 3.25 and js_of_ocaml 6.5.0), the
+repositories built in dependency order, each fixed in its proof scripts
+only (no definition, lemma or theorem changes; no `Admitted`), and one
+pull request per fork branch. The Rocq 9.1 to 9.3 changelogs were read
+first; what broke:
+
+* **`intuition` lost its `auto with *` fallback** (Rocq 9.2, rocq#21129).
+  Rocq 9.0's solver tried `auto`, then `auto with *` with a deprecation
+  warning. Q*cert has 2582 calls to `intuition` in 106 files; a build
+  with a marker version of the solver counted about 380 that take the
+  fallback, and SQLFormalSemantics another hundred. Rewriting each would
+  be a large diff for the same proofs, so Q*cert and SQLFormalSemantics
+  each get an `IntuitionCompat.v` that sets the hook
+  `Tauto.intuition_solver` back to Rocq 9.0's definition, without the
+  warning. Since Rocq 9.1 an Ltac redefinition persists through
+  `Require`, so it is required from the one or two files every user of
+  `intuition` depends on (checked against the dependency graphs), and it
+  reaches SQLToNRACert through them. The alternative, `intuition (auto
+  with *)` at each call that needs it, remains open if the hook is ever
+  removed.
+* **`dependent induction` generalizes less** (Rocq 9.3, rocq#22001): two
+  Q*cert proof scripts use the induction hypotheses it now produces.
+* **Hints must be references** (Rocq 9.3, rocq#21833): in
+  SQLFormalSemantics, `Hint Resolve (Oeset.compare_eq_refl Elt)` names
+  the lemma instead, and unification finds the ordered set.
+* **A second `Proof` is an error** (Rocq 9.3, rocq#21865): two removed in
+  SQLFormalSemantics.
+* **The plugin API:** `Evd.univ_entry ~poly` takes a `PolyFlags.t`;
+  SQLToNRACert's plugin passes `PolyFlags.default`, the monomorphic flags
+  that `false` meant.
+* The tracked `src/Makefile` of SQLFormalSemantics and SQLToNRACert is
+  what Rocq 9.3's `rocq makefile` generates.
+
+JsAst v4.0.0 and dbcert's own theories build unchanged.
+`coq-dbcert.opam` and the three forks require Rocq 9.3 (`>= 9.3.0 &
+< 9.4~`), and CI moves to OCaml 4.14.2.
+
+One consequence: Q*cert's optional WebAssembly backend (D53) cannot be
+installed with Rocq 9.3. Its `wasm` 1.0.1 library requires OCaml < 4.13,
+because its build makes OCaml 4.13's new `missing-mli` warning an error.
+Moving the backend to `wasm` 2.x is left for later; dbcert does not use
+it.
+
+**Checked.** On the new switch, each repository from a clean build:
+Q*cert's 461 Coq files and its opam build steps (`make configure`, `make
+coq-qcert`, `dune build -p coq-qcert`); SQLFormalSemantics' 43 files on
+both branches; SQLToNRACert's 25 files and its plugin; JsAst, Q*cert,
+SQLFormalSemantics and SQLToNRACert installed through opam from the
+ported branches. Then every step of dbcert's CI, with 0 failures: `make`;
+`test` (25 and 185); `test-js` (185, 41, 81, 38, 16); `test-properties
+RUNS=1000` (11 and 10); `test-differential` (1173 comparisons with
+SQLite, 693 with rows, 212 with alasql); `test-browser` (4). The golden
+files are unchanged, so the generated code is the same. `.v` files of
+dbcert touched: 0. `Admitted` / `admit.`: 0 / 0.

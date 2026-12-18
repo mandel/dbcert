@@ -25,7 +25,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 300
     env:
-      OCAML: 4.12.1
+      OCAML: 4.14.2
       OPAMYES: 1
       OPAMCONFIRMLEVEL: unsafe-yes
       OPAMJOBS: 4
