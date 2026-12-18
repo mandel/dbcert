@@ -113,6 +113,17 @@ Pull requests into `next`, one per step.
 | Differential tests against SQLite (better-sqlite3), and alasql where semantics agree | **PR** | `src/tests/test_differential.mjs` (D52): 91 hand-written and 300 generated queries (seeded), each on three databases, 1173 comparisons with SQLite and 212 with alasql; dbcert's §4 differences go through model queries written from the documentation. alasql is not the reference where it has known bugs: `not in` with a NULL (AlaSQL#1414) and aggregates of an enclosing query's columns (AlaSQL#1416), where dbcert and SQLite give SQL's result; both are hand-written cases, and the generator now makes the second. They found three bugs in Q*cert's JavaScript runtime (`intersect`/`except` depending on row order, `max` returning the number 0; D50, `upstream/qcert-js-bag-operations.patch`, with `tests/test_runtime.mjs` checking the runtime against Bag.v), set operations parsed right-associatively (D51, `upstream/sqltonracert-setop-precedence.patch`), the verified semantics' `in` on tuples with NULLs (a new §4 row) and four loosely worded refusals (§3). Both patches are merged, as mandel/qcert#4 and mandel/sqltonracert#3. |
 | GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | **#16** | `.github/workflows/ci.yml` and `src/tests/test_browser.mjs` (D53), dry-run step by step on a clean opam switch. That first opam install of the chain found two problems upstream, fixed by mandel/qcert#5 (the WebAssembly backend becomes the optional `coq-qcert-wasm`), mandel/sqltonracert#4 and mandel/SQLFormalSemantics#2 and #3 (`rocq makefile`; dbcert's own `src/Makefile` too), all merged, and js_of_ocaml 6's renamed global, fixed in `dbcertJS.ml`. Every suite passes on the git pins. |
 
+## Phase 6 — Packaging and docs: in progress
+
+Pull requests into `next`, one per step.
+
+| Step | Status | Notes |
+|---|---|---|
+| `package.json`: ESM, CommonJS and TypeScript types | **PR** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
+| Browser demo page | to do | SQL and JSON tables in, a result table out. |
+| README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | to do | |
+| PR description for the maintainers, and the upstream patches with their rationale | to do | |
+
 ## Phase 3 — Runtime and execution: done
 
 Merged into `next` through mandel/dbcert#3, #4 and #6. #5 was merged
@@ -166,9 +177,9 @@ golden files as on 4.14.2 (DECISIONS D59).
 
 | Repository | Status | Notes |
 |---|---|---|
-| Q*cert | **mandel/qcert#7** | drops the `< 5.0` bound on OCaml from `coq-qcert.opam`, a precaution never tested |
+| Q*cert | merged, mandel/qcert#7 | drops the `< 5.0` bound on OCaml from `coq-qcert.opam`, a precaution never tested |
 | SQLFormalSemantics, SQLToNRACert, JsAst | unchanged | no OCaml upper bound |
-| dbcert | **PR** | `src/Makefile` no longer passes `-cclib -lunix`, which OCaml 5 cannot find and findlib already covers; CI and the README move to OCaml 5.5.2. Needs mandel/qcert#7 merged first |
+| dbcert | **PR** | `src/Makefile` no longer passes `-cclib -lunix`, which OCaml 5 cannot find and findlib already covers; CI and the README move to OCaml 5.5.2 |
 
 ## Port to Rocq 9.0 — done
 
