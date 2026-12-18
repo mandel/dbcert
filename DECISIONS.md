@@ -2278,6 +2278,31 @@ Separately, Q\*cert with its runtime built (`make -C tests
 oql-tests-wasm`, `dune runtest runtimes/assemblyscript`) selects the real
 backend. `.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
 
+**The private forks (user's decision).** The first run on GitHub
+stopped at the opam step: mandel/SQLFormalSemantics and
+mandel/sqltonracert are private, and a workflow's own token reads only
+its repository, so opam's `git fetch` of those pins asked for a user name
+(the dry run had used the session's credentials). Of the two fixes,
+making the mirrors public or giving the workflow a token, the user chose
+the token. It is the repository secret `FORKS_TOKEN`, a fine-grained
+personal access token with read-only access to the contents of those two
+repositories. Only the two steps that fetch the pins see it, through
+git's environment configuration (`GIT_CONFIG_COUNT`, one `insteadOf` per
+repository, checked to reach opam's `git fetch`), so it is not written to
+`~/.gitconfig`, and the cached switch keeps the plain URLs (opam's
+checkouts record the original `origin`). Without the secret the job
+stops at once with a message that names it. Pull requests from other
+people's forks get no secrets, so CI cannot run for them; the token has
+to be renewed when it expires.
+
+The same change made the "Pinned commits" step strict. It had dropped
+two kinds of entry from the cache key without a word: a pin `git
+ls-remote` could not read (the private forks), and `dev-repo`, which its
+pattern also matched. It now reads only `pin-depends` entries, as a
+branch or a tag, and stops on one it cannot read. The actions moved to
+versions that run on Node.js 24 (checkout and setup-node 6, cache 5), as
+Node.js 20 is deprecated on the runners.
+
 **Not done.** The workflow stays on OCaml 4.12.1, which is what was
 dry-run under opam; 4.14.1 is what the development toolchain uses, and
 moving CI to it is now possible. The first run on GitHub is the pull

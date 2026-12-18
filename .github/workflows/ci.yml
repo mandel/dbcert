@@ -30,9 +30,9 @@ jobs:
       OPAMCONFIRMLEVEL: unsafe-yes
       OPAMJOBS: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -43,20 +43,43 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q opam libgmp-dev pkg-config m4
 
+      # mandel/SQLFormalSemantics and mandel/sqltonracert are private. The
+      # two steps that fetch them get the secret FORKS_TOKEN, a token that
+      # can read them, through git's environment configuration (an
+      # insteadOf per repository), so it is never written to disk and
+      # never reaches the other steps (DECISIONS D53).
+
       # The commit of each pin-depends entry of coq-dbcert.opam, for the
-      # cache key.
+      # cache key. A pin that cannot be read stops the job here.
       - name: Pinned commits
         id: pins
+        env:
+          FORKS_TOKEN: ${{ secrets.FORKS_TOKEN }}
+          GIT_CONFIG_COUNT: 2
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.FORKS_TOKEN }}@github.com/mandel/SQLFormalSemantics.git.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/mandel/SQLFormalSemantics.git
+          GIT_CONFIG_KEY_1: url.https://x-access-token:${{ secrets.FORKS_TOKEN }}@github.com/mandel/sqltonracert.git.insteadOf
+          GIT_CONFIG_VALUE_1: https://github.com/mandel/sqltonracert.git
         run: |
-          heads=$(grep -o '"git+https://[^"]*"' coq-dbcert.opam | tr -d '"' | while read -r pin; do
+          if [ -z "$FORKS_TOKEN" ]; then
+            echo "::error::The secret FORKS_TOKEN, a token that can read mandel/SQLFormalSemantics and mandel/sqltonracert, is not set."
+            exit 1
+          fi
+          heads=
+          for pin in $(grep -o '"git+https://[^"#]*#[^"]*"' coq-dbcert.opam | tr -d '"'); do
             url=${pin#git+}
-            git ls-remote "${url%#*}" "${url#*#}" | head -1 | cut -c1-12
-          done | tr '\n' '-')
+            head=$(git ls-remote "${url%#*}" "refs/heads/${url#*#}" "refs/tags/${url#*#}" | head -1 | cut -c1-12)
+            if [ -z "$head" ]; then
+              echo "::error::Cannot read ${url%#*} at ${url#*#}."
+              exit 1
+            fi
+            heads=$heads$head-
+          done
           echo "heads=$heads" >> "$GITHUB_OUTPUT"
 
       - name: Restore the opam switch
         id: cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v5
         with:
           path: ~/.opam
           key: opam-${{ runner.os }}-${{ env.OCAML }}-${{ hashFiles('coq-dbcert.opam', '.github/workflows/ci.yml') }}-${{ steps.pins.outputs.heads }}
@@ -65,6 +88,12 @@ jobs:
 
       - name: OCaml, Rocq and the dependencies
         if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          GIT_CONFIG_COUNT: 2
+          GIT_CONFIG_KEY_0: url.https://x-access-token:${{ secrets.FORKS_TOKEN }}@github.com/mandel/SQLFormalSemantics.git.insteadOf
+          GIT_CONFIG_VALUE_0: https://github.com/mandel/SQLFormalSemantics.git
+          GIT_CONFIG_KEY_1: url.https://x-access-token:${{ secrets.FORKS_TOKEN }}@github.com/mandel/sqltonracert.git.insteadOf
+          GIT_CONFIG_VALUE_1: https://github.com/mandel/sqltonracert.git
         run: |
           if [ ! -d ~/.opam/default ]; then
             opam init --bare --disable-sandboxing --no-setup
@@ -77,7 +106,7 @@ jobs:
 
       - name: Save the opam switch
         if: steps.cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@v5
         with:
           path: ~/.opam
           key: ${{ steps.cache.outputs.cache-primary-key }}

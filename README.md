@@ -109,7 +109,10 @@ The last three need the development dependencies in
 every push to `next`, on a clean opam switch built from
 `coq-dbcert.opam` (OCaml 4.12.1, Rocq 9.0 and the pinned forks), which
 is cached between runs. It also fails if a `.v` file of `src/theories`
-contains `Admitted` or `admit`. DECISIONS D53 has the details.
+contains `Admitted` or `admit`. Two of the forks, mandel/SQLFormalSemantics
+and mandel/sqltonracert, are private: the workflow reads them with the
+repository secret `FORKS_TOKEN`, a fine-grained token with read-only
+access to their contents. DECISIONS D53 has the details.
 
 ## Using dbcert as a JavaScript library
 
