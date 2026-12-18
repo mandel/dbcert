@@ -13,7 +13,7 @@ rationale. Each branch can be proposed to its upstream as it is.
 | the same | `master` @ 8cf4740 | `next` | two commits, then [#3](https://github.com/mandel/SQLFormalSemantics/pull/3) and [#5](https://github.com/mandel/SQLFormalSemantics/pull/5) |
 | SQLToNRACert ([framagit](https://framagit.org/formaldata/sqltonracert); mirror [mandel/sqltonracert](https://github.com/mandel/sqltonracert)) | `main` @ 7d64ca2 | `next` | five commits, then [#2](https://github.com/mandel/sqltonracert/pull/2) to [#5](https://github.com/mandel/sqltonracert/pull/5) |
 | JsAst, [querycert/jsast](https://github.com/querycert/jsast) | `v4.0.0` | none: used as released | |
-| dbcert, [dbcert/dbcert](https://github.com/dbcert/dbcert) | `main` @ 74641df | [mandel/dbcert](https://github.com/mandel/dbcert) `next` | [#3](https://github.com/mandel/dbcert/pull/3) to [#20](https://github.com/mandel/dbcert/pull/20); the description to propose it with is [`dbcert-pull-request.md`](dbcert-pull-request.md) |
+| dbcert, [dbcert/dbcert](https://github.com/dbcert/dbcert) | `main` @ 74641df | [mandel/dbcert](https://github.com/mandel/dbcert) `next` | [#3](https://github.com/mandel/dbcert/pull/3) to [#23](https://github.com/mandel/dbcert/pull/23); the description to propose it with is [`dbcert-pull-request.md`](dbcert-pull-request.md) |
 
 dbcert builds against SQLFormalSemantics' `with-floats` line (DECISIONS
 D22), so `next-with-floats` is the branch it needs; `next` is the same
