@@ -2375,3 +2375,41 @@ RUNS=1000` (11 and 10); `test-differential` (1173 comparisons with
 SQLite, 693 with rows, 212 with alasql); `test-browser` (4). The golden
 files are unchanged, so the generated code is the same. `.v` files of
 dbcert touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D59. OCaml 5
+
+**Problem.** The user asked whether dbcert can use OCaml 5.3 or later.
+D54 put CI on OCaml 4.14.2 because `coq-qcert.opam` required OCaml
+< 5.0. That bound was added with the Rocq 9 opam file (mandel/qcert#3) as
+a precaution; OCaml 5 had never been tried. Rocq 9.3.1 accepts OCaml
+4.14 and later, and the current OCaml releases are 5.3.0, 5.4.x and
+5.5.2.
+
+**Tried.** A clean opam switch with OCaml 5.5.2, Rocq 9.3.1 and
+rocq-stdlib 9.2.0, with Q*cert's `next` minus that one bound: `rocq-jsast`
+v4.0.0, `coq-qcert`, `coq-sqlformalsemantics` (`next-with-floats`) and
+`coq-sqltonracert` (`next`) all install, with no other change. dbcert's
+own build then failed at the last step, linking the native command line:
+`src/Makefile` passed `-cclib -lunix`, a flag from the original import,
+and OCaml 5 moved `libunix.a` into `lib/ocaml/unix/`, where the linker's
+`-l` does not look.
+
+**Decision.**
+
+* Q*cert drops the upper bound (mandel/qcert#7). Its lower bound and
+  the optional `coq-qcert-wasm`'s `< 4.13` are unchanged.
+* `src/Makefile` drops `-cclib -lunix`. dbcert's own code does not use
+  `Unix`; `calendar` and `coq-qcert` require the `unix` library, and
+  findlib links it, with its C stubs, on both OCaml 4 and 5.
+* CI moves to OCaml 5.5.2, the latest release, and the README says that
+  4.14.2 and 5.5.2 both work and recommends 5.5.2. One version in CI
+  keeps the cache and the run time as they are; 4.14 stays supported
+  because nothing in the chain needs OCaml 5.
+
+**Checked.** On OCaml 5.5.2, every CI step from a clean tree: `make`;
+`test` (25 and 185); `test-js` (185, 41, 81, 38, 16); `test-properties
+RUNS=1000` (11 and 10); `test-differential` (1173 comparisons with
+SQLite, 693 with rows, 212 with alasql); `test-browser` (4), all with 0
+failures and the golden files unchanged, so the generated code is the
+same. On OCaml 4.14.2, without `-lunix`: `make`, `test` and `test-js`,
+with the same counts. `.v` files touched: 0.

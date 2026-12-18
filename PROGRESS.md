@@ -152,10 +152,23 @@ dune 3.25, js_of_ocaml 6.5.0 (DECISIONS D54).
 | SQLFormalSemantics `next-with-floats` | merged, mandel/SQLFormalSemantics#4 | its own `IntuitionCompat.v`; hints by reference; two doubled `Proof`; all 43 files |
 | SQLFormalSemantics `next` | merged, mandel/SQLFormalSemantics#5 | the same commit |
 | SQLToNRACert | merged, mandel/sqltonracert#5 | no Coq change; the plugin's `Evd.univ_entry ~poly` takes a `PolyFlags.t` |
-| dbcert | this branch | no change to `src/theories`; opam bounds, CI on OCaml 4.14.2. Every suite passes against the merged fork branches, with the same golden files |
+| dbcert | merged, mandel/dbcert#17 | no change to `src/theories`; opam bounds, CI on OCaml 4.14.2. Every suite passes against the merged fork branches, with the same golden files |
 
 Q*cert's WebAssembly backend (`coq-qcert-wasm`) cannot be installed with
 Rocq 9.3: its `wasm` 1.0.1 needs OCaml < 4.13.
+
+## OCaml 5 — PRs
+
+The user asked whether OCaml 5.3 or later can be used. It can: on OCaml
+5.5.2 (the latest release) with Rocq 9.3.1, the whole chain installs
+through opam and every dbcert suite passes with the same counts and
+golden files as on 4.14.2 (DECISIONS D59).
+
+| Repository | Status | Notes |
+|---|---|---|
+| Q*cert | **mandel/qcert#7** | drops the `< 5.0` bound on OCaml from `coq-qcert.opam`, a precaution never tested |
+| SQLFormalSemantics, SQLToNRACert, JsAst | unchanged | no OCaml upper bound |
+| dbcert | **PR** | `src/Makefile` no longer passes `-cclib -lunix`, which OCaml 5 cannot find and findlib already covers; CI and the README move to OCaml 5.5.2. Needs mandel/qcert#7 merged first |
 
 ## Port to Rocq 9.0 — done
 

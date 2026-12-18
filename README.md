@@ -6,7 +6,7 @@ A runtime and a runner for [the Coq certified compiler from SQL to JavaScript](h
 ## Requirements
 
 This version builds with Rocq 9.3 and its standard library (rocq-stdlib
-9.2), OCaml 4.14, JsAst 4.0.0 and Node.js 22, against the Rocq 9 ports of
+9.2), OCaml 4.14 or 5, JsAst 4.0.0 and Node.js 22, against the Rocq 9 ports of
 its three dependencies. Until those ports are accepted upstream, they come from these
 forks, which `coq-dbcert.opam` pins:
 
@@ -24,8 +24,9 @@ https://nodejs.org/en/download/
 
 ### Install Opam
 
-Rocq 9.3 requires OCaml 4.14 or later, and Q*cert requires OCaml < 5:
-continuous integration uses 4.14.2. Q*cert's WebAssembly backend, which
+Rocq 9.3 requires OCaml 4.14 or later. dbcert and its dependencies
+build and pass the same tests with OCaml 4.14.2 and 5.5.2; continuous
+integration uses 5.5.2. Q*cert's WebAssembly backend, which
 dbcert does not use, is the separate opam package `coq-qcert-wasm`; its
 `wasm` library requires OCaml < 4.13, so it cannot be installed with
 Rocq 9.3.
@@ -34,8 +35,8 @@ Rocq 9.3.
 sudo curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh > install.sh
 echo | sudo sh install.sh
 eval $(opam env)
-opam switch create 4.14.2 || true
-opam switch set 4.14.2
+opam switch create 5.5.2 || true
+opam switch set 5.5.2
 opam update || true
 ```
 
@@ -108,7 +109,7 @@ The last three need the development dependencies in
 
 `.github/workflows/ci.yml` runs all of them on every pull request and
 every push to `next`, on a clean opam switch built from
-`coq-dbcert.opam` (OCaml 4.14.2, Rocq 9.3 and the pinned forks), which
+`coq-dbcert.opam` (OCaml 5.5.2, Rocq 9.3 and the pinned forks), which
 is cached between runs. It also fails if a `.v` file of `src/theories`
 contains `Admitted` or `admit`. Two of the forks, mandel/SQLFormalSemantics
 and mandel/sqltonracert, are private: the workflow reads them with the
