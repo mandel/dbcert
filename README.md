@@ -24,8 +24,10 @@ https://nodejs.org/en/download/
 
 ### Install Opam
 
-Q*cert depends on `wasm` 1.0.1, whose opam package requires OCaml < 4.13,
-so create the switch with OCaml 4.12:
+dbcert builds with OCaml 4.12 to 4.14: continuous integration uses
+4.12.1 and the development toolchain 4.14.1. Q*cert's WebAssembly
+backend, which dbcert does not use, is the separate opam package
+`coq-qcert-wasm`; its `wasm` library requires OCaml < 4.13.
 
 ```
 sudo curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh > install.sh
@@ -60,7 +62,7 @@ library, point the build at its source tree instead:
 
 ### The compiler in JavaScript
 
-With js_of_ocaml (5.6 or later) installed, `make -C src js` also builds
+With js_of_ocaml (5.6 or later; 5.6.0 and 6.0.1 are tested) installed, `make -C src js` also builds
 `src/dbcert.js`, the same compiler as a JavaScript module, with no native
 code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
 text holding one query and the CREATE TABLE statements it is typed

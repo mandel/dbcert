@@ -2196,3 +2196,75 @@ to 8 with 400 or 500 did. `test_data_model.js` 81
 of 81 (8 new: the four refusals, two queries next to them that
 compile, and the tuple `in`). The other suites unchanged. `.v` files
 touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D53. Continuous integration, and installing the chain with opam (Phase 5)
+
+**Problem.** The brief asks for GitHub Actions: a cached opam switch,
+the extraction, the js_of_ocaml build, the OCaml tests, and the
+JavaScript tests in Node.js and in headless Chromium. Until now nothing
+in the chain had been installed with opam: the session could not reach
+the opam repositories (D1), so the opam files of the four repositories
+were written but never exercised (D31). A workflow written blind would
+have failed in ways nobody could see from here, since the Actions logs
+are not readable from the session.
+
+**Decision.** The session moved to an environment that reaches
+`opam.ocaml.org`, and the workflow was dry-run step by step on a clean
+opam 2.1.5 switch (OCaml 4.12.1) before being committed.
+
+`.github/workflows/ci.yml` is one job on `ubuntu-24.04`, run on every
+pull request and every push to `next`:
+
+1. opam from apt, and Node.js 22 with npm's cache.
+2. The switch, from the cache when it can. Its key is the OCaml version,
+   `coq-dbcert.opam`, the workflow, and the commit each `pin-depends`
+   branch points to (`git ls-remote`), so a push to one of the forks
+   changes the key; the restore key then brings back the last switch and
+   `opam install --deps-only` followed by `opam upgrade` rebuilds only
+   the package that changed (checked: one new commit in SQLToNRACert
+   recompiled SQLToNRACert alone).
+3. A check that no `.v` file of `src/theories` contains `Admitted` or
+   `admit`.
+4. `make`, `make -C src test`; then TypeScript 6.0.2 and the test
+   dependencies (`npm ci`, Chromium through Playwright), `make -C src js
+   lib test-js`, `test-properties RUNS=1000`, `test-differential` and
+   `test-browser`.
+
+`src/tests/test_browser.mjs` is new: it serves `src/` over HTTP and loads
+the library in Chromium (Playwright 1.63.0). Four checks: `dbcert.js`
+defines the one global `dbcert`; a page without it gets the library's
+message; the corpus programs and two of the library's own give the same
+results as under Node.js; and under `script-src 'self'`, `exec` fails
+with an `EvalError` while a precompiled query runs.
+
+What the dry run found, and where each was fixed:
+
+* **Q\*cert could not be installed from a git pin.** Dune copied
+  `runtimes/assemblyscript/build/untouched.wasm`, which npm generates and
+  git ignores; opam never runs npm. The WebAssembly backend became the
+  optional package `coq-qcert-wasm`, and `coq-qcert` builds with a stub
+  without it (mandel/qcert#5, one extraction directive changed, no
+  definition). That also lifts Q\*cert's OCaml bound from < 4.13 to
+  < 5.0.
+* **No `coq_makefile` in a Rocq 9 switch.** `rocq-core` installs only
+  `rocq`; `coq_makefile` and `coqc` come from the compatibility package
+  `coq-core`, which nothing declares. All four repositories now call
+  `rocq makefile` (and Q\*cert `rocq compile`): mandel/qcert#5,
+  mandel/sqltonracert#4, mandel/SQLFormalSemantics#2 and #3, and
+  `src/Makefile` here. The generated makefiles are identical apart from
+  the command they record for regenerating themselves.
+* **js_of_ocaml 6 renamed a global.** The solver picks js_of_ocaml 6.0.1,
+  where `caml_fs_tmp` is `jsoo_fs_tmp`, and `test_lib.mjs`'s check that
+  nothing is left in the global scope failed. `dbcertJS.ml` deletes both
+  names.
+* The `coq-released` opam repository is not needed (the Rocq 9 packages
+  are in the default one), and `coq.inria.fr` now redirects to a host
+  this environment does not reach.
+
+The solver's choices on a clean switch: rocq-core 9.0.1, rocq-stdlib
+9.1.0, js_of_ocaml 6.0.1. `coq-dbcert.opam` is unchanged.
+
+**Not done.** The workflow stays on OCaml 4.12.1, which is what was
+dry-run under opam; 4.14.1 is what the development toolchain uses, and
+moving CI to it is now possible. The first run on GitHub is the pull
+request's own.
