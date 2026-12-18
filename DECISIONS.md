@@ -2264,6 +2264,20 @@ What the dry run found, and where each was fixed:
 The solver's choices on a clean switch: rocq-core 9.0.1, rocq-stdlib
 9.1.0, js_of_ocaml 6.0.1. `coq-dbcert.opam` is unchanged.
 
+**Checked.** On the clean switch, with coq-core removed and no
+`untouched.wasm` anywhere, after the four upstream pull requests merged:
+`opam install --deps-only ./coq-dbcert.opam` on the git pins built
+Q\*cert (with the stub `Wasm_ast`), SQLFormalSemantics and SQLToNRACert,
+and every step of the workflow then passed in 18 minutes on four busy
+cores: `make`; `make -C src test` (25 and 185 checks); `test-js` (185,
+41, 81, 38 and 16); `test-properties RUNS=1000` (11 and 10 properties);
+`test-differential` (1173 comparisons with SQLite, 693 with rows, and
+212 with alasql); `test-browser` (4). All with 0 failures. The same steps
+had passed on path pins of the four branches before they were merged.
+Separately, Q\*cert with its runtime built (`make -C tests
+oql-tests-wasm`, `dune runtest runtimes/assemblyscript`) selects the real
+backend. `.v` files touched: 0. `Admitted` / `admit.`: 0 / 0.
+
 **Not done.** The workflow stays on OCaml 4.12.1, which is what was
 dry-run under opam; 4.14.1 is what the development toolchain uses, and
 moving CI to it is now possible. The first run on GitHub is the pull
