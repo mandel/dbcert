@@ -119,7 +119,7 @@ Pull requests into `next`, one per step.
 
 | Step | Status | Notes |
 |---|---|---|
-| `package.json`: ESM, CommonJS and TypeScript types | **#18** | The npm package `dbcert` (D55). |
+| `package.json`: ESM, CommonJS and TypeScript types | **#18** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
 | Browser demo page | **#19** | `src/demo/` (D56). |
 | README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | **#20** | D57. |
 | PR description for the maintainers, and the upstream patches with their rationale | **PR** | D58. `upstream/dbcert-pull-request.md` is the description for proposing `next` to dbcert/dbcert. `upstream/README.md` is now one section per upstream repository: the branch to propose, its base, each change with its fork PR and rationale, the order, and the statement guard's results against the upstream bases (0 statements changed in the dependencies; in dbcert, the one approved notation). The guard has two more buckets, hints and extraction directives, and its self-test (19 cases) runs in CI. The patch files are removed, all merged into the fork branches; the js_of_ocaml one was fixed upstream in 6.1.0. |
