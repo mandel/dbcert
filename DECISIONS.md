@@ -2376,6 +2376,68 @@ SQLite, 693 with rows, 212 with alasql); `test-browser` (4). The golden
 files are unchanged, so the generated code is the same. `.v` files of
 dbcert touched: 0. `Admitted` / `admit.`: 0 / 0.
 
+### D55. The npm package (Phase 6)
+
+**Problem.** The brief asks for the `dbcert` npm package, with "dual
+ESM/CJS builds and TypeScript types", so that `import { DBCert } from
+'dbcert'` works.
+
+**Decision.** A `package.json` at the root of the repository, next to
+`coq-dbcert.opam`, so that the package's files keep the paths they have
+in a checkout and nothing is copied:
+
+* **Name and version.** `dbcert`, which no npm package had on
+  2026-12-18, at `0.1.0`. Publishing it, and its version, are the
+  maintainers' decision: nothing here publishes.
+* **One implementation for both module systems.** `exports["."]` is
+  `src/lib/index.mjs` for `import` and for `require` alike: Node.js 22.12
+  and later load an ES module with `require` (without a flag, and without
+  a warning: checked on 22.23.5 and 24.22.3), so `engines` says `node
+  >=22.12.0`. A second, CommonJS build was the alternative. It would be a
+  second copy of the library, with its own `DBCert` and `SQLError`
+  classes, so that an error thrown by one copy is not an `instanceof` the
+  other's (the dual-package hazard), and a second build to maintain, from
+  a source that uses `import.meta.url`, which CommonJS does not have.
+  Bundlers read the ES module directly. Node.js 20, which loads an ES
+  module with `require` from 20.19, reached its end of life in April
+  2026 and is not tested, so it is not claimed.
+* **Types.** `src/lib/index.d.mts`, which `tsc` writes, serves both:
+  TypeScript (5.8 and later, with `module: nodenext`) knows that `require`
+  loads ES modules.
+* **The compiler.** `dbcert/compiler` is `src/dbcert.js`, the CommonJS
+  module js_of_ocaml writes, with new declarations, `src/dbcert.d.ts`,
+  for its six exports (`Compiler` from the library, and `compileSQL`,
+  `compile` and `declare`). A bundler that builds the library for a
+  browser imports it and passes it as `new DBCert({ compiler })`. It is
+  imported whole: js_of_ocaml sets its properties at run time, so Node.js
+  cannot tell them as named exports.
+* **What is shipped.** `files` lists the compiler, the library,
+  `src/runtime/loader.mjs`, which the library imports, their declarations
+  and `DATA-MODEL.md`; npm adds `README.md` and `LICENSE`. 10 files,
+  203.9 kB packed, 1.1 MB unpacked, and no dependency. Only `.`,
+  `./compiler` and `./package.json` are exported, so the library is the
+  package's interface. `src/runtime/queryExec.mjs` is the runtime of the
+  command line's output (`node src/dbcertRun.js`), which the library does
+  not use, and is not shipped.
+* **Building.** The `prepack` script is `make -C src js lib`, so `npm
+  pack` and `npm publish` ship what the sources build, from a checkout
+  where `make` has run. `src/lib/.gitignore`, which named the two files
+  `tsc` writes, moves into the root `.gitignore`: npm's `files` overrides
+  the root `.gitignore`, as it does for `dbcert.js`, but not a nested one,
+  which left `index.mjs` out of the tarball.
+
+**Checked.** `make -C src test-package` (`src/tests/test_package.mjs`),
+which CI now runs, packs the repository, installs the tarball in an empty
+project in a temporary directory, and checks: the tarball's files;
+`import` and `require` of `dbcert`, each running the README's example;
+that both give the same classes; `dbcert/compiler` with `new DBCert({
+compiler })`; that the package's other files cannot be imported; that
+nothing writes to stderr; and that a TypeScript project, an ES module and
+a CommonJS one, type-checks against the package with `strict`, and that
+three wrong calls are type errors. 7 checks, 0 failures, on Node.js
+22.23.5 and 24.22.3 with TypeScript 6.0.2. `.v` files touched: 0.
+`Admitted` / `admit.`: 0 / 0.
+
 ### D57. The README's sections on what is verified, the SQL, size, and rebuilding (Phase 6)
 
 **Problem.** The brief asks for README sections on what is verified and

@@ -169,6 +169,12 @@ test-differential: dbcert.js lib/index.mjs
 test-browser: dbcert.js lib/index.mjs
 	node tests/test_browser.mjs
 
+# The npm package (D55): packed with npm pack, installed in an empty
+# project, and used from an ES module, from CommonJS and from TypeScript.
+# It needs npm and TSC.
+test-package: dbcert.js lib/index.mjs
+	node tests/test_package.mjs $(TSC)
+
 # What the soundness theorem rests on: Rocq's Print Assumptions, after
 # make.  The README explains the list.
 assumptions: proofextr
