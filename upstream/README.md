@@ -8,7 +8,7 @@ rationale. Each branch can be proposed to its upstream as it is.
 
 | Upstream | Base | Branch to propose | Fork pull requests |
 |---|---|---|---|
-| Q\*cert, [querycert/qcert](https://github.com/querycert/qcert) | `master` @ e112de6 | [mandel/qcert](https://github.com/mandel/qcert) `next` | [#1](https://github.com/mandel/qcert/pull/1) to [#6](https://github.com/mandel/qcert/pull/6) |
+| Q\*cert, [querycert/qcert](https://github.com/querycert/qcert) | `master` @ e112de6 | [mandel/qcert](https://github.com/mandel/qcert) `next` | [#1](https://github.com/mandel/qcert/pull/1) to [#7](https://github.com/mandel/qcert/pull/7) |
 | SQLFormalSemantics (framagit; mirror [mandel/SQLFormalSemantics](https://github.com/mandel/SQLFormalSemantics)) | `with-floats` @ ed00030 | `next-with-floats` | three commits, then [#2](https://github.com/mandel/SQLFormalSemantics/pull/2) and [#4](https://github.com/mandel/SQLFormalSemantics/pull/4) |
 | the same | `master` @ 8cf4740 | `next` | two commits, then [#3](https://github.com/mandel/SQLFormalSemantics/pull/3) and [#5](https://github.com/mandel/SQLFormalSemantics/pull/5) |
 | SQLToNRACert ([framagit](https://framagit.org/formaldata/sqltonracert); mirror [mandel/sqltonracert](https://github.com/mandel/sqltonracert)) | `main` @ 7d64ca2 | `next` | five commits, then [#2](https://github.com/mandel/sqltonracert/pull/2) to [#5](https://github.com/mandel/sqltonracert/pull/5) |
@@ -67,8 +67,8 @@ dependencies are public.
 * **No new axioms.** An added `Axiom` or `Parameter` is a statement,
   so the guard would report it. dbcert's README lists what `Print
   Assumptions` gives for its theorem.
-* **Everything builds and passes, through opam.** On Rocq 9.3.1 and
-  OCaml 4.14.2: Q\*cert's 461 Rocq files and its opam build steps,
+* **Everything builds and passes, through opam.** On Rocq 9.3.1, with
+  OCaml 4.14.2 and again with OCaml 5.5.2 (DECISIONS D59): Q\*cert's 461 Rocq files and its opam build steps,
   SQLFormalSemantics' 43 files on both branches, SQLToNRACert's 25 files
   and its plugin, all installed through opam from the branches above;
   then every step of dbcert's CI (DECISIONS D54). dbcert's CI does the
@@ -341,6 +341,15 @@ The optional WebAssembly backend cannot be installed with Rocq 9.3: its
 `wasm` 1.0.1 library requires OCaml < 4.13, and Rocq 9.3 requires 4.14 or
 later. Moving the backend to `wasm` 2.x is left for later; dbcert does
 not use it.
+
+### OCaml 5 ([mandel/qcert#7](https://github.com/mandel/qcert/pull/7))
+
+`coq-qcert.opam` required OCaml `< 5.0`, a bound added with the Rocq 9
+opam file as a precaution, without trying OCaml 5. With OCaml 5.5.2 and
+Rocq 9.3.1, Q\*cert, SQLFormalSemantics and SQLToNRACert install through
+opam with no other change, and dbcert's suites pass with the same
+results as on 4.14.2, so the bound is removed (DECISIONS D59). The
+optional `coq-qcert-wasm` keeps `< 4.13`.
 
 ## SQLFormalSemantics
 

@@ -36,7 +36,6 @@ QCERTLIB=-open Qcert_lib
 DCERTLIB=-open Sql_frontend -I ./extraction
 
 FLAGS=-rectypes
-COMPILEFLAGS=-cclib -lunix
 
 OCAMLC=ocamlfind ocamlc
 OCAMLOPT=ocamlfind ocamlopt
@@ -84,7 +83,7 @@ FORCE:
 .ml.cmo:
 	$(OCAMLC) -c $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB) $<
 
-LINK=$(OCAMLOPT) $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB) $(COMPILEFLAGS)
+LINK=$(OCAMLOPT) $(FLAGS) $(OTHERLIB) $(QCERTLIB) $(DCERTLIB)
 
 $(PROGRAM): $(CMI) $(CMO) $(CMX)
 	$(LINK) -o $@ $(CMX)
