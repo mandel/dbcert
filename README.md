@@ -62,9 +62,56 @@ links Q*cert's JavaScript runtime as the findlib library
 library, point the build at its source tree instead:
 `make -C src QCERT=/path/to/qcert`.
 
+### Rebuilding from the Rocq sources
+
+Everything dbcert runs is built from the Rocq sources of the chain, and
+none of it is committed. The only generated files in the repository are
+the golden files in `src/tests/golden/`, the JavaScript and the output
+the tests expect, which only the tests read:
+
+| Built | From | By |
+|---|---|---|
+| Q*cert, SQLFormalSemantics, SQLToNRACert (`.vo`, and their OCaml libraries) | their Rocq and OCaml sources, at the commits `coq-dbcert.opam` pins | `opam install --deps-only ./coq-dbcert.opam` |
+| `src/extraction/sql_query_to_js.ml` and `.mli` | `src/theories/ToEJson.v`, and through it the three dependencies, extracted by `src/extraction/SQLJSExtraction.v` | `make` |
+| `src/dbcert`, the command line | that OCaml and the hand-written OCaml of `src/extraction/` | `make` |
+| `src/dbcert.js` | the same OCaml, as bytecode, through js_of_ocaml | `make -C src js` |
+| `src/lib/index.mjs` and `index.d.mts` | `src/lib/index.mts` | `make -C src lib` |
+
+From a clean opam switch, as continuous integration does it. The first
+`opam install` builds Rocq, its standard library and the 530 Rocq files
+of the chain, Q*cert's 460 among them: most of the 25 minutes of a CI
+run without its cache.
+
+```
+opam install --deps-only ./coq-dbcert.opam
+make                                   # src/theories, the extraction, src/dbcert
+make -C src js lib                     # dbcert.js and the library
+make -C src test test-js               # the generated JavaScript against the golden files
+```
+
+To check a rebuild:
+
+* `src/tests/golden/` holds the JavaScript the compiler writes for the
+  test corpus. `make -C src test` and `make -C src test-js` compare the
+  native and js_of_ocaml builds' output with it byte for byte, so a
+  change anywhere in the chain that changes the generated code shows.
+* `grep -rnwE 'Admitted|admit' --include='*.v' src/theories` finds
+  nothing; the same search finds nothing in the three dependencies
+  either (DECISIONS D54).
+* `make -C src assumptions` prints the axioms the soundness theorem rests
+  on (below).
+
+To work on a dependency, pin its checkout instead of the fork's branch,
+then rebuild dbcert from scratch:
+
+```
+opam pin add coq-qcert /path/to/qcert     # or coq-sqlformalsemantics, coq-sqltonracert
+make -C src clean && make
+```
+
 ### The compiler in JavaScript
 
-With js_of_ocaml (5.6 or later; 5.6.0 and 6.0.1 are tested) installed, `make -C src js` also builds
+With js_of_ocaml (5.6 or later; 5.6.0, 6.0.1 and 6.5.0 are tested) installed, `make -C src js` also builds
 `src/dbcert.js`, the same compiler as a JavaScript module, with no native
 code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
 text holding one query and the CREATE TABLE statements it is typed
@@ -239,6 +286,58 @@ python3 -m http.server --directory src 8000    # then http://localhost:8000/demo
 `make -C src test-browser` checks that the page shows, for each example,
 what the page's own `run` function gives under Node.js (DECISIONS D56).
 
+## The SQL dbcert accepts
+
+[DATA-MODEL.md](DATA-MODEL.md) gives the grammar, every refusal with its
+message, and every difference from standard SQL, each one a test. In
+short:
+
+* **Lexically**: keywords in lower case (`select`, not `SELECT`), and
+  every statement ends with `;`.
+* **Tables**: `create table` with `int`, `text` and `bool` columns (and
+  their synonyms `integer`, `varchar(n)`, `boolean`); any column may be
+  NULL. No floats, dates or nested values.
+* **Queries**: `select ... from ... where ... group by ... having ...`
+  over tables, aliased tables, named subqueries and `?` parameters;
+  `table t`; `union`, `intersect`, `except`.
+* **Expressions**: `+`, `-`, `*` on integers; `count`, `sum`, `avg`,
+  `max`; `=` and `<>` on integers or text, `<` and the other orders on
+  integers; `and`, `or`, `not`; `in` and `not in` against a subquery,
+  `exists`, and comparisons with `any` and `all`.
+* **Statements the library also runs**, unverified: `insert`, `update`,
+  `delete` (§3, end).
+* **Refused, with a message naming the construct**: `/`, `min`,
+  `distinct`, `order by`, `like`, scalar subqueries, `join` (list the
+  tables in `from`, and the condition in `where`), and
+  every comparison whose meaning the verified semantics leaves undefined
+  (`<` on text, `=` on booleans, mixed types).
+* **Different from standard SQL, by the verified semantics**: `union`,
+  `intersect` and `except` keep duplicates; `count(e)` counts NULLs;
+  `avg` is an integer division that counts NULLs; `sum` and `max` of
+  only NULLs are 0; an aggregate without `group by` over no row gives no
+  row (§4).
+
+## Size and speed
+
+Measured with js_of_ocaml 6.5 (`--opt 3`), OCaml 4.14.2 and Rocq 9.3.1,
+on Node.js 22, on a Linux x86-64 container:
+
+| | Size | gzip -9 | brotli |
+|---|---:|---:|---:|
+| `src/dbcert.js`, the compiler, with Q*cert's runtime (23.6 kB of it) | 960 kB | 176 kB | 137 kB |
+| `src/lib/index.mjs`, the library | 25.5 kB | 7.3 kB | 6.4 kB |
+| the npm package, packed | | 204 kB | |
+
+* **Loading** `dbcert.js` takes about 25 ms.
+* **Compiling** a query of `src/tests/unit.sql` takes 6.7 ms at the median
+  and 33 ms at most (49 queries), and the library caches what it
+  compiles.
+* **The compiled JavaScript** of those queries is 6 kB to 227 kB, 32 kB
+  at the median, and grows exponentially with the nesting of expressions
+  (DECISIONS D36): this, not the compiler, is the cost to watch.
+* **Integers**: literals and parameters up to 2^31−1 in `dbcert.js`
+  (D35); values in tables up to 2^53−1, or any bigint.
+
 ## Examples
 
 To compile SQL to JavaScript:
@@ -315,14 +414,54 @@ precompiled.
 
 ## What is verified, and what is trusted
 
-The verified part of the pipeline is the translation from SQLCoq, the
-abstract syntax of SQL in SQLFormalSemantics, to JavaScript:
-`sql_query_to_js`, extracted from `src/theories/ToEJson.v` through
-SQLToNRACert and Q*cert. Its proofs contain no `Admitted`.
+**The theorem.** `sql_query_to_imp_no_opt_is_sound`, in
+`src/theories/ToEJson.v`, is about `sql_query_to_imp false`: the
+translation of a query in SQLCoq, the abstract syntax of SQL in
+SQLFormalSemantics, through SQL algebra and Q*cert's NRAᵉ, to a program
+in ImpEJson, Q*cert's imperative intermediate language. For a database
+whose rows have exactly their table's columns, of their declared types
+(`well_sorted_instance`, `well_typed_instance`), and holds every table
+the query names (`is_complete_instance_q`), the program evaluates to the
+rows SQLFormalSemantics gives the query (`eval_sql_query`, with SQL's
+NULLs and three-valued logic), in some order. When the translation
+refuses a query instead, the theorem says which check of the verified
+pipeline failed. The proofs, in dbcert and in its three dependencies,
+contain no `Admitted` and no `admit`.
+
+**What the theorem does not cover**, though it is part of the compiler:
+
+* the last step, `imp2JS`, which prints the ImpEJson program as
+  JavaScript text through JsAst: Q*cert's JavaScript back end, which is
+  not verified;
+* `sql_query_to_imp true`, which runs Q*cert's optimizers on the way:
+  the command line's `-optim` flag. The library and `dbcert.js` never
+  set it.
+
+**Its axioms.** `make -C src assumptions` prints what the theorem rests
+on (`Print Assumptions`): 105 names. 93 are parameters, types and
+functions the proofs treat as opaque: Rocq's primitive floats and
+integers, and Q*cert's float functions, SQL dates, URI encoding,
+optimizer logging and WebAssembly, which extraction realizes in OCaml
+(trusted, below). 12 are propositions:
+
+* 5 from Rocq's standard library: `Classical_Prop.classic`,
+  `Eqdep.Eq_rect_eq.eq_rect_eq`, and three specifications of primitive
+  floats (`FloatAxioms`);
+* 3 from Q*cert, that the equality functions of floats, dates and date
+  periods decide equality;
+* 4 about floats. Three are in SQLToNRACert's `AxiomFloat.v`: `float_max`
+  is associative and commutative, and `float_of_int` of a positive
+  integer is a positive float or infinity, true statements about
+  functions realized only at extraction. The fourth is dbcert's `FAAC`,
+  that float addition is associative and commutative, which IEEE
+  arithmetic is not: `AxiomFloat.v` confines its use to the compilation
+  of `sum` and `avg` on floats. dbcert's SQL has no float column and no
+  float literal, so no query it compiles computes on floats.
 
 Everything around it is trusted, not proved:
 
 * the Rocq kernel and its extraction to OCaml;
+* Q*cert's JavaScript back end, `imp2JS` above;
 * the extraction realizers in `src/extraction/SQLJSExtraction.v` and
   Q*cert's, which replace some Rocq definitions by OCaml code (DECISIONS
   D2, D26, D34);
@@ -357,6 +496,16 @@ queries the front end or the verified compiler refuses, naming the
 construct at fault (DECISIONS D44). It is not part of the trusted base
 either: it runs only once a query has been refused, and decides nothing
 about which queries compile.
+
+By file, what runs:
+
+| File | What it holds | Status |
+|---|---|---|
+| `src/dbcert.js`, and the native `dbcert` | the extracted compiler, the SQL front end, `sql_check`, `sql_explain` and `sql_prepare`, compiled by js_of_ocaml or `ocamlopt` | verified up to ImpEJson; the rest trusted |
+| the JavaScript of a compiled query | what `imp2JS` printed for the verified ImpEJson program | trusted back end |
+| `dbcert.runtime`, which that JavaScript calls | Q*cert's JavaScript runtime | trusted, tested against Bag.v (D50) |
+| `src/lib/index.mjs` | the `DBCert` library: schema, rows, parameters, the cache, INSERT, UPDATE and DELETE | unverified glue |
+| `src/runtime/loader.mjs`, `queryExec.mjs` | loading compiled code, and running it on JSON | trusted |
 
 <!-- ## Packaging -->
 

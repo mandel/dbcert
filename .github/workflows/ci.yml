@@ -55,7 +55,9 @@ jobs:
       # never reaches the other steps (DECISIONS D53).
 
       # The commit of each pin-depends entry of coq-dbcert.opam, for the
-      # cache key. A pin that cannot be read stops the job here.
+      # cache key. A pin that cannot be read stops the job here. Each read
+      # gets a minute and four tries, so that one slow or refused
+      # connection to GitHub does not fail the run.
       - name: Pinned commits
         id: pins
         env:
@@ -73,7 +75,12 @@ jobs:
           heads=
           for pin in $(grep -o '"git+https://[^"#]*#[^"]*"' coq-dbcert.opam | tr -d '"'); do
             url=${pin#git+}
-            head=$(git ls-remote "${url%#*}" "refs/heads/${url#*#}" "refs/tags/${url#*#}" | head -1 | cut -c1-12)
+            head=
+            for try in 1 2 3 4; do
+              head=$(timeout 60 git ls-remote "${url%#*}" "refs/heads/${url#*#}" "refs/tags/${url#*#}" | head -1 | cut -c1-12) || true
+              [ -n "$head" ] && break
+              [ "$try" = 4 ] || { echo "::warning::Reading ${url%#*} failed (try $try of 4); retrying."; sleep $((try * 15)); }
+            done
             if [ -z "$head" ]; then
               echo "::error::Cannot read ${url%#*} at ${url#*#}."
               exit 1
