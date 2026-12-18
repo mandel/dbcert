@@ -2375,3 +2375,60 @@ RUNS=1000` (11 and 10); `test-differential` (1173 comparisons with
 SQLite, 693 with rows, 212 with alasql); `test-browser` (4). The golden
 files are unchanged, so the generated code is the same. `.v` files of
 dbcert touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D58. The upstream contributions, and the description for dbcert's maintainers (Phase 6)
+
+**Problem.** The brief asks for a draft pull-request description for the
+dbcert maintainers and, if any, the upstream patches with their
+rationale. `upstream/` held ten patch files and a README written while
+the Rocq 9.0 port was under way. Since then every patch had been merged
+into a branch of a fork or mirror, several more changes had been made
+there only as pull requests (the optional WebAssembly backend, `rocq
+makefile`, Rocq 9.3), and the guard's results table compared against the
+Rocq 9.0 port rather than against what upstream has.
+
+**Decision.**
+
+* `upstream/README.md` is organised by upstream repository. For each:
+  the branch to propose, its upstream base, the size of the change, and
+  each change with its fork pull request (or commit) and its rationale.
+  The Rocq 9.0 rationale is kept as it was, under its repository. A
+  section gives the order (Q\*cert, SQLFormalSemantics, SQLToNRACert,
+  dbcert) and the `pin-depends` to move as each is merged.
+* The patch files are removed. Each is merged into its fork's branch,
+  which is what an upstream should be offered, and `git diff BASE
+  BRANCH` gives the patch for one that takes patches; the README maps
+  each old file to its pull request or commit. The history keeps them.
+* `js_of_ocaml-utf8-surrogates.patch` was never proposed, and need not
+  be: js_of_ocaml 6.1.0 fixed the bug (ocsigen/js_of_ocaml#2008, and the
+  move to `TextEncoder` and `TextDecoder`). Checked with js_of_ocaml
+  6.5.0, which CI uses: a probe program round-trips all 1 112 064 code
+  points and gives each one's UTF-8 length. dbcert keeps its own
+  conversion in `dbcertJS.ml`, because it refuses a lone surrogate where
+  js_of_ocaml replaces it with U+FFFD (D49); its comment now says the
+  js_of_ocaml bug is in releases before 6.1.0.
+* The statement guard is run against the upstream bases. Two changes a
+  port legitimately makes had no bucket and would have counted as
+  statements: `Hint` commands (Rocq 9.3 requires a hint to be a
+  reference, so SQLFormalSemantics names a lemma instead of applying it)
+  and `Extract Constant` or `Extract Inductive` directives (Q\*cert's
+  optional WebAssembly backend; dbcert's own extraction, D25 and D34).
+  Each gets a bucket, compared with comments removed and only when the
+  file differs in nothing else, and an added file holding only `Ltac`
+  definitions (`IntuitionCompat.v`) counts as an Ltac body. Nine new
+  self-test cases, among them one per bucket where a changed statement
+  sits next to the hint or directive and must still be reported. The
+  self-test now runs in CI.
+* `upstream/dbcert-pull-request.md` is the description to propose
+  mandel/dbcert `next` to dbcert/dbcert `main` with: what the library
+  adds and that the command line is unchanged, what is verified and what
+  is trusted, the proof obligations, the dependencies and their order, a
+  review guide by phase and pull request, the checks, the known limits,
+  and three questions only the maintainers can answer (the npm name and
+  who publishes, whether to keep the history, the README).
+
+**Results.** Against the upstream bases: Q\*cert 469 files, 0
+statements; SQLFormalSemantics 43 files on each branch, 0; SQLToNRACert
+25 files, 0; dbcert's `src/`, 1, the `query_imp` notation approved in
+D29. `upstream/README.md` has the table by bucket. `.v` files touched:
+0. `Admitted` / `admit.`: 0 / 0.

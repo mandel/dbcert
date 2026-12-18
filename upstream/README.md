@@ -1,35 +1,82 @@
-# Upstream patches
+# Upstream contributions
 
-Changes that belong to a repository other than dbcert live here as patches
-with their rationale, rather than being applied silently to a checkout.
-Each patch is against the upstream commit named in its header.
+dbcert builds on four other projects, and the work on it needed changes in
+three of them. Those changes are not applied silently to a checkout. Each
+one is on a branch of a fork or mirror that the dbcert maintainers
+control, reviewed as a pull request there, and described below with its
+rationale. Each branch can be proposed to its upstream as it is.
 
-| Patch | Upstream | Base | State |
+| Upstream | Base | Branch to propose | Fork pull requests |
 |---|---|---|---|
-| `qcert-rocq9-wip.patch` | `github.com/querycert/qcert` | `master` @ e112de6 | complete; merged into the `next` branch (formerly `qcert-master-e112de6d`) of the `mandel/qcert` fork ([mandel/qcert#1](https://github.com/mandel/qcert/pull/1)); not yet proposed to `querycert/qcert` |
-| `sqlformalsemantics-rocq9.patch` | SQLFormalSemantics (mirror `mandel/sqlformalsemantics`) | `with-floats` @ ed00030 | complete; on the `next-with-floats` branch (formerly `rocq9-port`) of the mirror; [mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1) closed unmerged, so `with-floats` stays as upstream. The same port applied to `master` is the `next` branch |
-| `sqltonracert-rocq9.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `main` @ 7d64ca2 | complete; on the `next` branch (formerly `rocq9-port`) of the mirror; [mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1) closed unmerged, so `main` stays as upstream |
-| `qcert-js-runtime-lib.patch` | Q*cert (fork `mandel/qcert`) | `next` (then `qcert-master-e112de6d`) @ 27555a6 | merged as [mandel/qcert#2](https://github.com/mandel/qcert/pull/2) (2026-12-14): installs the JavaScript runtime as `coq-qcert.runtime.javascript` |
-| `qcert-opam-rocq9.patch` | Q*cert (fork `mandel/qcert`) | `next` (then `qcert-master-e112de6d`) @ 27555a6 | merged as [mandel/qcert#3](https://github.com/mandel/qcert/pull/3) (2026-12-14): `coq-qcert.opam` for Rocq 9 |
-| `sqltonracert-frontend-lib.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ 813165f | on `next` as fb6ff71 (2026-12-16): builds the nine Rocq-free front-end modules as the findlib package `plugins_datacert.frontend` (module `Sql_frontend`), in bytecode and native code, beside the unchanged plugin (DECISIONS D3, D33) |
-| `js_of_ocaml-utf8-surrogates.patch` | js_of_ocaml (`ocsigen/js_of_ocaml`) | 5.6.0, `runtime/js/mlBytes.js` | not proposed; dbcert works around it in `dbcertJS.ml`. Its UTF-16/UTF-8 conversions are off by one at the surrogates: U+10FC00 to U+10FFFF lost going into OCaml, U+D7FF coming out (DECISIONS D49) |
-| `qcert-js-bag-operations.patch` | Q*cert (fork `mandel/qcert`) | `next` @ 1ac2c58 | merged as [mandel/qcert#4](https://github.com/mandel/qcert/pull/4) (2026-12-17, 5855ec1 on `next`): fixes three bugs in the JavaScript runtime, `runtimes/javascript/runtime/qcert-runtime-core.js` only. `compare` is not a total order on objects with different fields, so `minus` and `min` (SQL's `except` and `intersect`) depended on the order of their input; `min` matched every left copy with the same right copy; `natMin`/`natMax` returned the number 0, not `0n`. dbcert's `test_runtime.mjs` and differential tests need it (DECISIONS D50) |
-| `sqltonracert-parameters-dml.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ fb6ff71 | merged as [mandel/sqltonracert#2](https://github.com/mandel/sqltonracert/pull/2) (2026-12-17, 6abd2d0 on `next`): the grammar reads `?` (a value, a table in FROM, `table ?`), UPDATE, DELETE and INSERT ... SELECT; the translation to Coq refuses them by name; no `.v` change (DECISIONS D47) |
-| `sqltonracert-setop-precedence.patch` | SQLToNRACert (mirror `mandel/sqltonracert`) | `next` @ 6abd2d0 | merged as [mandel/sqltonracert#3](https://github.com/mandel/sqltonracert/pull/3) (2026-12-17, a258daf on `next`): `sql_parser.mly` parses `union`, `intersect` and `except` with SQL's precedence (`union` and `except` left-associative, `intersect` tighter) instead of all right-associative, which silently changed the result of a chain such as `q1 union q2 except q3`; no `.v` change (DECISIONS D51) |
+| Q\*cert, [querycert/qcert](https://github.com/querycert/qcert) | `master` @ e112de6 | [mandel/qcert](https://github.com/mandel/qcert) `next` | [#1](https://github.com/mandel/qcert/pull/1) to [#6](https://github.com/mandel/qcert/pull/6) |
+| SQLFormalSemantics (framagit; mirror [mandel/SQLFormalSemantics](https://github.com/mandel/SQLFormalSemantics)) | `with-floats` @ ed00030 | `next-with-floats` | three commits, then [#2](https://github.com/mandel/SQLFormalSemantics/pull/2) and [#4](https://github.com/mandel/SQLFormalSemantics/pull/4) |
+| the same | `master` @ 8cf4740 | `next` | two commits, then [#3](https://github.com/mandel/SQLFormalSemantics/pull/3) and [#5](https://github.com/mandel/SQLFormalSemantics/pull/5) |
+| SQLToNRACert ([framagit](https://framagit.org/formaldata/sqltonracert); mirror [mandel/sqltonracert](https://github.com/mandel/sqltonracert)) | `main` @ 7d64ca2 | `next` | five commits, then [#2](https://github.com/mandel/sqltonracert/pull/2) to [#5](https://github.com/mandel/sqltonracert/pull/5) |
+| JsAst, [querycert/jsast](https://github.com/querycert/jsast) | `v4.0.0` | none: used as released | |
+| dbcert, [dbcert/dbcert](https://github.com/dbcert/dbcert) | `main` @ 74641df | [mandel/dbcert](https://github.com/mandel/dbcert) `next` | [#3](https://github.com/mandel/dbcert/pull/3) to [#20](https://github.com/mandel/dbcert/pull/20); the description to propose it with is [`dbcert-pull-request.md`](dbcert-pull-request.md) |
 
-The first three apply in that order: SQLFormalSemantics needs the ported
-Q*cert, and SQLToNRACert needs both. The two smaller Q*cert patches are
-independent of each other; dbcert's plain `make` needs the first of them
-(DECISIONS D30). dbcert links the SQL front end from the last patch, which
-applies on top of the SQLToNRACert port (D33), and binds parameters and
-plans DML with the grammar of the last one (D47).
-`qcert-js-bag-operations.patch` and `sqltonracert-setop-precedence.patch`
-apply on the current `next` branches of their forks, independently of
-each other; dbcert's test suites expect both (D50, D51).
+dbcert builds against SQLFormalSemantics' `with-floats` line (DECISIONS
+D22), so `next-with-floats` is the branch it needs; `next` is the same
+port applied to `master`, so that branch does not fall behind.
+
+Size of each branch over its base, generated files included:
+
+| Branch | Files | Insertions | Deletions |
+|---|---|---|---|
+| Q\*cert `next` | 81 | 254 | 144 |
+| SQLFormalSemantics `next-with-floats` | 31 | 1084 | 864 |
+| SQLFormalSemantics `next` | 30 | 1080 | 861 |
+| SQLToNRACert `next` | 22 | 634 | 282 |
+
+`git diff BASE BRANCH` in a clone of the fork gives the patch to send to an
+upstream that takes patches rather than pull requests.
+
+## Order, and what changes on the way
+
+The branches depend on each other in one direction: SQLFormalSemantics
+needs the ported Q\*cert, SQLToNRACert needs both, and dbcert needs all
+three. They are proposed in that order.
+
+On the forks, each opam file pins its dependencies to the forks'
+branches with `pin-depends`, because none of the ports is released.
+For example, `coq-sqltonracert.opam` has:
+
+```
+pin-depends: [
+  [ "coq-qcert.3.0.0" "git+https://github.com/mandel/qcert.git#next" ]
+  [ "rocq-jsast.3.0.0" "git+https://github.com/querycert/jsast.git#v4.0.0" ]
+  [ "coq-sqlformalsemantics.dev" "git+https://github.com/mandel/SQLFormalSemantics.git#next-with-floats" ]
+]
+```
+
+As each dependency is merged upstream, the pins that name it move to the
+upstream repository, and go once it is released on opam. dbcert's
+`coq-dbcert.opam` pins all four, and its CI reads the private forks with
+the `FORKS_TOKEN` secret (DECISIONS D53); neither is needed once the
+dependencies are public.
+
+## What was checked
+
+* **No statement changed.** No definition, lemma, theorem, axiom or
+  other statement was changed in any repository, only proof scripts,
+  imports and build files. `check-statements.py`, below, checks every
+  branch against its upstream base.
+* **No proof was admitted.** `Admitted` and `admit.` were counted before
+  and after each port: none was introduced (DECISIONS D-A0 to D-A6,
+  D54).
+* **No new axioms.** An added `Axiom` or `Parameter` is a statement,
+  so the guard would report it. dbcert's README lists what `Print
+  Assumptions` gives for its theorem.
+* **Everything builds and passes, through opam.** On Rocq 9.3.1 and
+  OCaml 4.14.2: Q\*cert's 461 Rocq files and its opam build steps,
+  SQLFormalSemantics' 43 files on both branches, SQLToNRACert's 25 files
+  and its plugin, all installed through opam from the branches above;
+  then every step of dbcert's CI (DECISIONS D54). dbcert's CI does the
+  same on every pull request, from a clean switch.
 
 ## The statement guard
 
-`check-statements.py` keeps these patches honest. It reads two source
+`check-statements.py` keeps these branches honest. It reads two source
 trees, strips every proof body, and diffs what is left, which is the
 statements: every `Lemma`, `Theorem`, `Definition`, `Fixpoint`,
 `Inductive`, `Class`, `Record`, `Instance`, `Notation`, `Axiom` and
@@ -45,39 +92,75 @@ Differences are sorted into buckets. Every bucket except the last is a
 change a version port legitimately makes, each verified by normalising the
 one thing it covers and re-comparing, and each printed in full with `-v`:
 
-* **import-only** — a `Require` line, for a module the new standard
-  library dropped, renamed or no longer pulls in transitively;
-* **class-field attribute** — `:>` rewritten to `#[global] … ::`;
-* **notation respacing** — whitespace around a notation token that Rocq 9
+* **import-only**: `Require` lines (and blank lines), for a module the
+  new standard library dropped, renamed or no longer pulls in
+  transitively;
+* **class-field attribute**: `:>` rewritten to `#[global] … ::`;
+* **notation respacing**: whitespace around a notation token that Rocq 9
   only lexes when it stands apart from its operands;
-* **Ltac body** — the body of an `Ltac` definition, which is tactic code;
-* **plugin loading** — `Declare ML Module` and `Register` lines, which name
+* **Ltac body**: the body of an `Ltac` definition, which is tactic code;
+  an added file that holds only `Ltac` definitions counts here too;
+* **plugin loading**: `Declare ML Module` and `Register` lines, which name
   a findlib package and bind names in the kernel's name table;
-* **STATEMENT** — anything else. This must stay at zero.
+* **hint declarations only**: `Hint` commands, which tell automation what
+  to try and state nothing;
+* **extraction directives only**: `Extract Constant` and `Extract
+  Inductive`, which say what OCaml a constant becomes when extracted and
+  state nothing in Rocq;
+* **STATEMENT**: anything else. This must stay at zero.
+
+The last two buckets, and the added-file case, are compared with
+comments removed, so a change hidden in a comment is not one; a hint or
+directive next to a changed statement still reports the statement.
 
 Run it as `python3 -I upstream/check-statements.py OLD_TREE NEW_TREE [-v]`;
 it exits non-zero if any statement changed.
-`python3 -I upstream/test_check_statements.py` is its self-test: ten small
-cases, including a statement change sitting between a finished definition
+`python3 -I upstream/test_check_statements.py` is its self-test: 19 small
+cases, among them a statement change sitting between a finished definition
 and a later `Qed.`, which a guard without the fence above strips silently
-(checked by deleting the fence: that case then fails).
+(checked by deleting the fence: that case then fails), and, for each new
+bucket, a statement change it must not hide.
 
-Current results:
+Each branch against its upstream base:
 
-| | Q*cert | SQLFormalSemantics | SQLToNRACert |
-|---|---|---|---|
-| files compared | 467 | 42 | 25 |
-| import-only | 33 | 5 | 3 |
-| class-field attribute | 14 | 0 | 0 |
-| notation respacing | 3 | 0 | 0 |
-| Ltac body | 0 | 2 | 0 |
-| plugin loading | 0 | 0 | 1 |
-| **STATEMENT** | **0** | **0** | **0** |
+| | Q\*cert | SQLFS `next-with-floats` | SQLFS `next` | SQLToNRACert | dbcert `src/` |
+|---|---|---|---|---|---|
+| files compared | 469 | 43 | 43 | 25 | 2 |
+| import-only | 34 | 6 | 5 | 3 | 0 |
+| class-field attribute | 14 | 0 | 0 | 0 | 0 |
+| notation respacing | 3 | 0 | 0 | 0 | 0 |
+| Ltac body | 1 | 3 | 3 | 0 | 0 |
+| plugin loading | 0 | 0 | 0 | 1 | 0 |
+| hint declarations only | 0 | 1 | 1 | 0 | 0 |
+| extraction directives only | 1 | 0 | 0 | 0 | 1 |
+| **STATEMENT** | **0** | **0** | **0** | **0** | **1** |
 
-## qcert-rocq9-wip.patch — Q*cert from Coq 8.16 to Rocq 9.0
+The one Ltac body in Q\*cert, and one of the three in each
+SQLFormalSemantics branch, is the added `IntuitionCompat.v` (Rocq 9.3,
+below); the other two are the Rocq 9.0 renames inside `sql_size_tac`. The extraction
+directive in Q\*cert is `wasm_ast_to_wasm` (mandel/qcert#5, below); the
+one in dbcert is in `SQLJSExtraction.v`.
+
+The one statement change is in dbcert, not in a dependency, and is
+deliberate. dbcert was written against Q\*cert v2.1.1; `next` is
+Q\*cert `master`, where the compiler's `query` type takes the ejson
+model types (`enhanced_ejson`, `enhanced_foreign_ejson_runtime_op`)
+instead of v2.1.1's instances (`enhanced_foreign_ejson`,
+`enhanced_foreign_ejson_runtime`), which no longer typecheck there. The
+notation `query_imp` in `theories/ToEJson.v` spells out those arguments,
+so it changes with them. It still names the type of the enhanced
+compiler's queries, and no lemma or theorem changed (DECISIONS D25,
+approved in D29).
+
+The base trees are the upstream commits in the first table; the dbcert
+row compares `src/` of upstream `main` @ 74641df with `next`.
+
+## Q\*cert
+
+### Rocq 9.0 ([mandel/qcert#1](https://github.com/mandel/qcert/pull/1))
 
 Part of the port described in DECISIONS.md D10. Against `master`, which
-targets Coq 8.15–8.16, this patch takes the Coq development from 0 to
+targets Coq 8.15–8.16, the port takes the Coq development from 0 to
 **all 459 modules** listed in `Makefile.coq_modules` compiling under
 Rocq 9.0.0, and `make qcert-ocaml-extract` then runs, producing the 259
 extracted OCaml modules. It touches 61 files with 68 insertions and 115
@@ -107,7 +190,7 @@ Four kinds of change, all of them the documented migrations:
    those sites are inside lemma statements, where the change is whitespace
    and the parsed term is identical.
 
-4. **Proof scripts, four so far.** Every one of them is a tactic that now
+4. **Proof scripts.** Every one of them is a tactic that now
    closes more goals than it used to, leaving a bullet or a dispatch with
    nothing to work on. The redundant lines are removed. Every lemma keeps
    its statement and still closes with `Qed`.
@@ -119,14 +202,14 @@ Four kinds of change, all of them the documented migrations:
    | `NNRC/Lang/NNRCStratify.v` | `eval_nnrc_with_substs` helper, line 1286 | trailing `rewrite IHsdefs; trivial` dropped; `match_case`'s own `trivial` now closes the goal |
    | `Translation/Typing/TNRAtocNNRC.v` | line 113 | trailing `eapply Forall_nil` dropped; the preceding `econstructor; eauto` now closes it |
    | `Translation/Typing/TcNRAEnvtocNNRC.v` | line 112 | same, `eapply Forall_nil` dropped |
-   | `cNRAEnv/Lang/cNRAEnv.v` | `cNRAEnvEither` case, line 1381 | the dispatch `[rewrite IHae1|rewrite IHae2]` expected two goals and faced five, because `simpl; trivial` now leaves a different split; replaced by `solve [rewrite IHae1; reflexivity | rewrite IHae2; reflexivity]`, which is insensitive to the count |
-   | `NNRC/Optim/TNNRCRewrite.v` | `tnnrcproject_over_rec_nin`, line 1221 | `destruct …; [| intuition]; [intuition | ]` became a one-goal dispatch because `intuition` now closes both branches; reduced to `[intuition | ]`, keeping the `~ In s sl` branch the rest of the proof needs |
+   | `cNRAEnv/Lang/cNRAEnv.v` | `cNRAEnvEither` case, line 1381 | the dispatch `[rewrite IHae1\|rewrite IHae2]` expected two goals and faced five, because `simpl; trivial` now leaves a different split; replaced by `solve [rewrite IHae1; reflexivity \| rewrite IHae2; reflexivity]`, which is insensitive to the count |
+   | `NNRC/Optim/TNNRCRewrite.v` | `tnnrcproject_over_rec_nin`, line 1221 | `destruct …; [\| intuition]; [intuition \| ]` became a one-goal dispatch because `intuition` now closes both branches; reduced to `[intuition \| ]`, keeping the `~ In s sl` branch the rest of the proof needs |
    | `Translation/Lang/NNRCtoNNRCMR.v` | two sites, lines 363 and 416 | `case (equiv_dec output output)` silently stopped matching, because the `if` in the goal is at type `var` while a fresh `equiv_dec` elaborates at `string`; replaced by an explicit `destruct (@equiv_dec var … output output)` followed by the `string`-typed one |
    | `Translation/Lang/ImpDatatoImpEJson.v` | two sites, lines 499 and 666 | `rewrite H0` stopped matching because the goal holds `map (imp_data_expr_eval h σ) el` while `case_eq` had produced the eta-expanded `map (fun x => imp_data_expr_eval h σ x) el`; the `case_eq` argument is eta-reduced so the two agree again |
    | `LambdaNRA/Typing/TLambdaNRA.v` | lines 176, 209 and 297 | three rewrites of `lnra_lambda_eval_lambda_eq` and one `omap_product_ext` are now no-ops, because that lemma holds by `reflexivity` and Rocq 9 already presents the reduced form; the dead rewrites are removed |
    | `Tests/LambdaNRATest.v` | `T1lr_equiv`, three sites | see below |
 
-### `Tests/LambdaNRATest.v` — the last one, and why it took three changes
+#### `Tests/LambdaNRATest.v` — the last one, and why it took three changes
 
 `T1lr_equiv` proves two lambda-NRA expressions equivalent. Everything that
 broke in it comes from one fact: `olift f x` is *definitionally* the match
@@ -164,13 +247,14 @@ it abbreviates, and Rocq 9 presents goals in the reduced form where Coq
 
 The statement of `T1lr_equiv` is untouched and it closes with `Qed`.
 
-### The OCaml side
+#### The OCaml side
 
 Done. Q*cert `master` added a dependency on the `wasm` library (1.0.1)
 that `v2.1.1` did not have; with it built (DECISIONS D19),
-`dune build -p coq-qcert` completes with zero errors (D21).
+`dune build -p coq-qcert` completes with zero errors (D21). Since
+mandel/qcert#5, below, that backend is optional.
 
-### How to probe a goal count
+#### How to probe a goal count
 
 `all: idtac "MARK"` is unreliable here, because it reports one mark when
 there are no goals at all. Use `Show.` instead and read whether it prints
@@ -182,7 +266,85 @@ printf '      Show.\n      Abort.\n' >> probe.v
 coqc -R compiler/core Qcert probe.v
 ```
 
-## sqlformalsemantics-rocq9.patch — SQLFormalSemantics from Coq 8.11 to Rocq 9.0
+### The JavaScript runtime as a library ([mandel/qcert#2](https://github.com/mandel/qcert/pull/2))
+
+Q\*cert v2.1.1 embedded its JavaScript runtime in `qcert_lib` (the
+`Js_runtime` module); `master` no longer does, so a program that compiles
+to JavaScript had to read the runtime's four `qcert-runtime-*.js` files
+from a Q\*cert source tree. dbcert needs the runtime as a string, to ship
+it with the code it generates. The pull request installs it as the
+findlib library `coq-qcert.runtime.javascript`, generated from those same
+files at build time, so an opam-installed Q\*cert is enough (DECISIONS
+D25, D30).
+
+### opam on Rocq 9 ([mandel/qcert#3](https://github.com/mandel/qcert/pull/3))
+
+`coq-qcert.opam` depends on `rocq-core` and `rocq-stdlib` instead of
+`coq`, and on `rocq-jsast`, JsAst's Rocq 9 package, pinned to its
+`v4.0.0` tag.
+
+### The bag operations of the JavaScript runtime ([mandel/qcert#4](https://github.com/mandel/qcert/pull/4))
+
+Three bugs in `runtimes/javascript/runtime/qcert-runtime-core.js`, found
+by dbcert's differential tests against SQLite (DECISIONS D50):
+
+* `compare` is not a total order on objects with different fields, so
+  `minus` and `min`, which implement SQL's `except` and `intersect` by
+  sorting both sides, gave results that depended on the order of their
+  input;
+* `min` matched every left copy of a row with the same right copy, so
+  `intersect all` kept too many;
+* `natMin` and `natMax` returned the number `0`, not the BigInt `0n`,
+  for an empty bag.
+
+The runtime is not verified; the extracted compiler is unchanged.
+
+### An optional WebAssembly backend, and `rocq makefile` ([mandel/qcert#5](https://github.com/mandel/qcert/pull/5))
+
+Two problems stopped `coq-qcert` from installing from a git pin with
+opam on Rocq 9 (DECISIONS D53):
+
+1. **The WebAssembly runtime.** Dune builds it from
+   `runtimes/assemblyscript/build/untouched.wasm`, which the
+   AssemblyScript compiler generates through npm and git ignores. opam
+   never runs npm, so every install stopped there, including for users
+   who never target WebAssembly. The backend becomes the optional opam
+   package `coq-qcert-wasm` (in `depopts`); without it a stub `Wasm_ast`
+   is selected, whose functions fail with a message naming the package.
+   One extraction directive changes so that the extracted compiler names
+   the `wasm` library only through `Wasm_ast`: `wasm_ast_to_wasm` is
+   extracted to `Wasm_ast.to_binary` instead of `Wasm.Encode.encode`.
+   That is the extraction directive the guard reports.
+2. **`coq_makefile` and `coqc`.** In Rocq 9 they come from the
+   compatibility package `coq-core`, which `coq-qcert.opam` does not
+   depend on. The build calls `rocq makefile` and `rocq compile`, which
+   take the same arguments.
+
+### Rocq 9.3 ([mandel/qcert#6](https://github.com/mandel/qcert/pull/6))
+
+Proof scripts and one added file; DECISIONS D54 has the details.
+
+* **`intuition` lost its `auto with *` fallback** (Rocq 9.2,
+  rocq-prover/rocq#21129). Q\*cert calls `intuition` 2582 times, and
+  about 380 of those calls relied on the fallback. Rather than rewrite
+  each, the added `Utils/IntuitionCompat.v` sets the hook
+  `Tauto.intuition_solver` back to Rocq 9.0's definition, and is
+  required from the files every user of `intuition` depends on. If the
+  hook is ever removed, the alternative is `intuition (auto with *)` at
+  each call that needs it.
+* **`dependent induction` generalizes less** (Rocq 9.3,
+  rocq-prover/rocq#22001): two proof scripts use the induction
+  hypotheses it now produces.
+* `coq-qcert.opam` requires Rocq `>= 9.3.0 & < 9.4~`.
+
+The optional WebAssembly backend cannot be installed with Rocq 9.3: its
+`wasm` 1.0.1 library requires OCaml < 4.13, and Rocq 9.3 requires 4.14 or
+later. Moving the backend to `wasm` 2.x is left for later; dbcert does
+not use it.
+
+## SQLFormalSemantics
+
+### Rocq 9.0
 
 Against `with-floats` @ ed00030, the branch dbcert builds against. All 42
 modules compile under Rocq 9.0.0 and install under `user-contrib/SQLFS`.
@@ -213,12 +375,42 @@ arithmetic lemmas are called by their `Nat` names. Why this branch and not
    coq_makefile 9.0.0 (tracked, and byte-identical to the tool's output).
 6. **opam.** `coq-sqlformalsemantics.opam` depends on `rocq-core` and
    `rocq-stdlib` 9.0 and `rocq-jsast`, and pins Q*cert to the Rocq 9 port on
-   `mandel/qcert` and JsAst to v4.0.0. Not exercised with opam (D1).
+   `mandel/qcert` and JsAst to v4.0.0. Exercised with opam since (D53).
 
 The two Ltac-body differences the guard reports are the same renames
 inside `sql_size_tac`.
 
-## sqltonracert-rocq9.patch — SQLToNRACert from Coq 8.11 to Rocq 9.0
+On `next-with-floats` this is commit cfaf278, with the opam changes in
+161aa05 and 93ff262; on `next`, bbe0016 and 34fcb1e.
+[mandel/SQLFormalSemantics#1](https://github.com/mandel/SQLFormalSemantics/pull/1),
+which proposed it against `with-floats` itself, was closed unmerged so
+that the mirror's upstream branches stay as upstream has them.
+
+### `rocq makefile` ([#2](https://github.com/mandel/SQLFormalSemantics/pull/2), [#3](https://github.com/mandel/SQLFormalSemantics/pull/3))
+
+`src/Makefile` regenerates itself on every fresh clone, because git does
+not keep `Makefile.conf`, and it did so with `coq_makefile`, which in
+Rocq 9 comes from the compatibility package `coq-core`, not from
+`rocq-core`. It calls `rocq makefile` instead; the generated Makefile is
+the same except for the command it records for regenerating itself.
+
+### Rocq 9.3 ([#4](https://github.com/mandel/SQLFormalSemantics/pull/4), [#5](https://github.com/mandel/SQLFormalSemantics/pull/5))
+
+* `src/common/IntuitionCompat.v`, the same as Q\*cert's, for about a
+  hundred calls to `intuition` that relied on its `auto with *` fallback.
+* **Hints must be references** (Rocq 9.3, rocq-prover/rocq#21833):
+  `Hint Resolve (Oeset.compare_eq_refl Elt)` in
+  `common/sets/FiniteSetImpl.v` names the lemma,
+  `Oeset.compare_eq_refl`, and unification finds the ordered set. That
+  is the hint declaration the guard reports.
+* **A second `Proof` is an error** (Rocq 9.3, rocq-prover/rocq#21865):
+  two removed.
+* The tracked `src/Makefile` is what Rocq 9.3's `rocq makefile`
+  generates, and the opam file requires Rocq `>= 9.3.0 & < 9.4~`.
+
+## SQLToNRACert
+
+### Rocq 9.0
 
 Against `main` @ 7d64ca2. All 25 modules compile from a clean tree with
 nothing installed (162 s), install under `user-contrib/SQLToNRACert`, and
@@ -276,9 +468,85 @@ commented-out tactics are deliberately left as they were.
 
 **opam.** `coq-sqltonracert.opam` gets the same changes as
 SQLFormalSemantics', and pins SQLFormalSemantics to the `mandel` mirror's
-`with-floats`. Not exercised with opam (D1).
+`next-with-floats`. Exercised with opam since (D53).
 
 **Rebuilding with an older copy installed.** findlib resolves an installed
 `plugins_datacert` before the local tree, so `Plugins.v` can be compiled
 against the stale plugin before the new one is built. Remove the old copy
 first.
+
+On `next` this is commit 822f55e, with the archive install in 0dbbc01
+and the opam changes in 4f58443 and 813165f.
+[mandel/sqltonracert#1](https://github.com/mandel/sqltonracert/pull/1),
+which proposed it against `main` itself, was closed unmerged so that the
+mirror's `main` stays as upstream has it.
+
+### The SQL front end as a plain OCaml library (fb6ff71)
+
+dbcert parses SQL with SQLToNRACert's grammar, but outside Rocq. The
+nine modules of the front end that need only the OCaml standard library
+(`Basics`, `Utils`, `Sqlcontext`, `Coq_sql_algebra`, `Sql_ast`,
+`Sql_parser`, `Sql_lexer`, `ToCoq`, `Sqlparser`) are also built as the
+findlib package `plugins_datacert.frontend`, module `Sql_frontend`, in
+bytecode and native code, beside the unchanged plugin. dbcert's command
+line and its JavaScript build link that package, and no Rocq library
+(DECISIONS D3, D33). No `.v` file changes.
+
+### Parameters, UPDATE, DELETE and INSERT … SELECT ([#2](https://github.com/mandel/sqltonracert/pull/2))
+
+dbcert's library takes parameters (`?` as a value, as a table in `FROM`,
+and `table ?`) and runs `insert`, `update` and `delete`, unverified, on
+its in-memory tables. `sql_parser.mly` reads all of them so that there is
+one grammar, not a second hand-written parser in dbcert. The translation
+to Rocq refuses each of them by name, so the `Parse_sql` command and the
+verified path accept exactly what they accepted before. No `.v` file
+changes (DECISIONS D47).
+
+### The precedence of `union`, `intersect` and `except` ([#3](https://github.com/mandel/sqltonracert/pull/3))
+
+The grammar made all three right-associative and of equal precedence,
+which silently changed the result of a chain such as
+`q1 union q2 except q3`, parsed as `q1 union (q2 except q3)`. They now
+have SQL's precedence: `union` and `except` left-associative, and
+`intersect` binding tighter. Found by dbcert's differential tests
+against SQLite. No `.v` file changes (DECISIONS D51).
+
+### `rocq makefile` ([#4](https://github.com/mandel/sqltonracert/pull/4))
+
+The same change as SQLFormalSemantics' #2.
+
+### Rocq 9.3 ([#5](https://github.com/mandel/sqltonracert/pull/5))
+
+* **The plugin API:** `Evd.univ_entry ~poly` takes a `PolyFlags.t`; the
+  plugin passes `PolyFlags.default`, the monomorphic flags that `false`
+  meant.
+* `intuition` reaches SQLToNRACert through the `IntuitionCompat` of the
+  two libraries below it: no `.v` file changes.
+* The tracked `src/Makefile` is what Rocq 9.3's `rocq makefile`
+  generates, and the opam file requires Rocq `>= 9.3.0 & < 9.4~`.
+
+## js_of_ocaml
+
+dbcert's property tests found that js_of_ocaml 5.6's conversions between
+JavaScript strings and OCaml strings were off by one at the surrogates:
+U+10FC00 to U+10FFFF were lost going into OCaml, and U+D7FF coming out
+(DECISIONS D49). This directory held a patch for it, never proposed,
+because js_of_ocaml 6.1.0 had already fixed it upstream
+(ocsigen/js_of_ocaml#2008, and its move to `TextEncoder` and
+`TextDecoder`). With js_of_ocaml 6.5.0, which dbcert's CI uses, all
+1 112 064 code points convert both ways. dbcert keeps its own conversion
+in `src/extraction/dbcertJS.ml`, because it reports a string with a lone
+surrogate as an error where js_of_ocaml replaces the surrogate with
+U+FFFD.
+
+## The patch files this directory used to hold
+
+Before the forks had branches, each change was kept here as a patch
+file. All of them are now merged into the branches above, so they were
+removed; they are in this repository's history. `qcert-rocq9-wip.patch`
+is mandel/qcert#1, `qcert-js-runtime-lib.patch` #2, `qcert-opam-rocq9.patch`
+#3 and `qcert-js-bag-operations.patch` #4; `sqlformalsemantics-rocq9.patch`
+is cfaf278 on `next-with-floats`; `sqltonracert-rocq9.patch` is 822f55e,
+`sqltonracert-frontend-lib.patch` fb6ff71, `sqltonracert-parameters-dml.patch`
+mandel/sqltonracert#2 and `sqltonracert-setop-precedence.patch` #3.
+`js_of_ocaml-utf8-surrogates.patch` was not needed, as above.
