@@ -2291,7 +2291,12 @@ git's environment configuration (`GIT_CONFIG_COUNT`, one `insteadOf` per
 repository, checked to reach opam's `git fetch`), so it is not written to
 `~/.gitconfig`, and the cached switch keeps the plain URLs (opam's
 checkouts record the original `origin`). Without the secret the job
-stops at once with a message that names it. Pull requests from other
+stops at once with a message that names it. The checkout is made with
+`persist-credentials: false`: otherwise `actions/checkout` leaves the
+workflow's own token in the checkout's git configuration as an
+`http.extraheader` for every github.com URL, and the first run with the
+secret set failed because `git ls-remote`, run in the checkout, sent
+that token instead of `FORKS_TOKEN` and got "Repository not found". Pull requests from other
 people's forks get no secrets, so CI cannot run for them; the token has
 to be renewed when it expires.
 
