@@ -119,8 +119,8 @@ Pull requests into `next`, one per step.
 
 | Step | Status | Notes |
 |---|---|---|
-| `package.json`: ESM, CommonJS and TypeScript types | **PR** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
-| Browser demo page | to do | SQL and JSON tables in, a result table out. |
+| `package.json`: ESM, CommonJS and TypeScript types | **#18** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
+| Browser demo page | **PR** | `src/demo/` (D56): CREATE TABLE statements, tables as JSON and SQL in, a result table out, with seven examples and the compiled code. `make -C src test-browser` checks each example in Chromium against the page's `run` under Node.js. |
 | README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | to do | |
 | PR description for the maintainers, and the upstream patches with their rationale | to do | |
 
