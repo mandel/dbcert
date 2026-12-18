@@ -99,7 +99,7 @@ TypeScript's `tsc`):
 | `make test-js` | the same golden files with the js_of_ocaml build, `dbcert.js`, the data model, the library, and the corpus through the library |
 | `make test-properties` | property tests of the library's marshalling, and of the runtime's bag operations against their Coq definitions (`RUNS=` cases each) |
 | `make test-differential` | hand-written and generated queries, on dbcert, SQLite and, where its semantics agrees, alasql (`QUERIES=`, `SEED=`) |
-| `make test-browser` | the library in headless Chromium: the same results as under Node.js, and a precompiled query under a Content-Security-Policy |
+| `make test-browser` | the library in headless Chromium: the same results as under Node.js, a precompiled query under a Content-Security-Policy, and the demo page |
 
 The last three need the development dependencies in
 `src/tests/package.json`: `npm ci --prefix tests`, and for
@@ -204,6 +204,23 @@ db.exec("select name from emp where name like 'A%';");
 Under Node.js the library loads `src/dbcert.js` itself. In a browser,
 load `dbcert.js` with a `<script>` tag first, or pass the compiler as
 `new DBCert({ compiler })`. DECISIONS D43 describes the design.
+
+### A demo page
+
+`src/demo/index.html` runs the library in a browser: CREATE TABLE
+statements, the tables as JSON and SQL in, the result as a table out,
+with examples, and the JavaScript the verified compiler produced for the
+query. It loads `../dbcert.js` and `../lib/index.mjs`, so after `make -C
+src js lib`, serve `src/` over HTTP, with a server that gives `.mjs`
+files a JavaScript type (browsers load ES modules neither from `file:`
+URLs nor with another type), and open `demo/`:
+
+```
+python3 -m http.server --directory src 8000    # then http://localhost:8000/demo/
+```
+
+`make -C src test-browser` checks that the page shows, for each example,
+what the page's own `run` function gives under Node.js (DECISIONS D56).
 
 ## Examples
 
