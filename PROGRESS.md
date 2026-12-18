@@ -102,7 +102,7 @@ Pull requests into `next`, one per step.
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 
-## Phase 5 — Tests and CI: in progress
+## Phase 5 — Tests and CI: done
 
 Pull requests into `next`, one per step.
 
@@ -111,7 +111,7 @@ Pull requests into `next`, one per step.
 | The `src/tests` corpus through the library | **PR** | `src/tests/test_corpus.mjs` (D48): for each of the 78 corpus queries, `parse` and `prepare` give the command line's golden code byte for byte, or its golden refusal message (8); `DBCert.exec` gives the golden rows for the 20 with a database. The golden-rows check moves there from `test_lib.mjs`. |
 | Property tests for marshalling round-trips | **PR** | `src/tests/test_properties.mjs` (D49), 11 fast-check properties: rows, bigints, table and value parameters, `where` on text and integers, `insert` and `update`, Unicode. They found that js_of_ocaml's string conversions lose U+10FC00–U+10FFFF going in and U+D7FF coming out; `dbcertJS.ml` now uses the engine's UTF-8 codec, and refuses text with a lone surrogate. |
 | Differential tests against SQLite (better-sqlite3), and alasql where semantics agree | **PR** | `src/tests/test_differential.mjs` (D52): 91 hand-written and 300 generated queries (seeded), each on three databases, 1173 comparisons with SQLite and 212 with alasql; dbcert's §4 differences go through model queries written from the documentation. alasql is not the reference where it has known bugs: `not in` with a NULL (AlaSQL#1414) and aggregates of an enclosing query's columns (AlaSQL#1416), where dbcert and SQLite give SQL's result; both are hand-written cases, and the generator now makes the second. They found three bugs in Q*cert's JavaScript runtime (`intersect`/`except` depending on row order, `max` returning the number 0; D50, `upstream/qcert-js-bag-operations.patch`, with `tests/test_runtime.mjs` checking the runtime against Bag.v), set operations parsed right-associatively (D51, `upstream/sqltonracert-setop-precedence.patch`), the verified semantics' `in` on tuples with NULLs (a new §4 row) and four loosely worded refusals (§3). Both patches are merged, as mandel/qcert#4 and mandel/sqltonracert#3. |
-| GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | **PR** | `.github/workflows/ci.yml` and `src/tests/test_browser.mjs` (D53), dry-run step by step on a clean opam switch. That first opam install of the chain found two problems upstream, fixed by mandel/qcert#5 (the WebAssembly backend becomes the optional `coq-qcert-wasm`), mandel/sqltonracert#4 and mandel/SQLFormalSemantics#2 and #3 (`rocq makefile`; dbcert's own `src/Makefile` too), all merged, and js_of_ocaml 6's renamed global, fixed in `dbcertJS.ml`. Every suite passes on the git pins. |
+| GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | **#16** | `.github/workflows/ci.yml` and `src/tests/test_browser.mjs` (D53), dry-run step by step on a clean opam switch. That first opam install of the chain found two problems upstream, fixed by mandel/qcert#5 (the WebAssembly backend becomes the optional `coq-qcert-wasm`), mandel/sqltonracert#4 and mandel/SQLFormalSemantics#2 and #3 (`rocq makefile`; dbcert's own `src/Makefile` too), all merged, and js_of_ocaml 6's renamed global, fixed in `dbcertJS.ml`. Every suite passes on the git pins. |
 
 ## Phase 3 — Runtime and execution: done
 
@@ -139,6 +139,23 @@ through #6.
 | Data-model checks (`test_data_model.js`) | 52 of 52 |
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
+
+## Port to Rocq 9.3 — PRs
+
+Rocq 9.3.1 with rocq-stdlib 9.2.0, OCaml 4.14.2 (Rocq 9.3 needs 4.14),
+dune 3.25, js_of_ocaml 6.5.0 (DECISIONS D54).
+
+| Repository | Status | Notes |
+|---|---|---|
+| JsAst v4.0.0 | builds unchanged | no upper bound on Rocq; stays pinned to `querycert/jsast#v4.0.0` |
+| Q*cert | **mandel/qcert#6** | `Utils/IntuitionCompat.v` restores Rocq 9.0's `intuition` solver (about 380 of 2582 calls need its `auto with *` fallback); two proof scripts after `dependent induction`; all 461 files |
+| SQLFormalSemantics `next-with-floats` | **mandel/SQLFormalSemantics#4** | its own `IntuitionCompat.v`; hints by reference; two doubled `Proof`; all 43 files |
+| SQLFormalSemantics `next` | **mandel/SQLFormalSemantics#5** | the same commit |
+| SQLToNRACert | **mandel/sqltonracert#5** | no Coq change; the plugin's `Evd.univ_entry ~poly` takes a `PolyFlags.t` |
+| dbcert | this branch | no change to `src/theories`; opam bounds, CI on OCaml 4.14.2. Every suite passes, with the same golden files |
+
+Q*cert's WebAssembly backend (`coq-qcert-wasm`) cannot be installed with
+Rocq 9.3: its `wasm` 1.0.1 needs OCaml < 4.13.
 
 ## Port to Rocq 9.0 — done
 
@@ -307,8 +324,11 @@ that environment begins at step 3.
   Actions work will have to be written against opam without being
   exercised end to end here.~~ The session moved to an environment that
   reaches opam.ocaml.org, and the workflow was dry-run (D53).
-* **Optional:** CI on OCaml 4.14.1, like the development toolchain, now
-  that Q\*cert no longer needs `wasm` 1.0.1 (D53).
+* ~~**Optional:** CI on OCaml 4.14.1, like the development toolchain, now
+  that Q\*cert no longer needs `wasm` 1.0.1 (D53).~~ CI is on OCaml 4.14.2
+  with the Rocq 9.3 port (D54).
+* **Later:** Q*cert's WebAssembly backend on `wasm` 2.x, so that it can be
+  installed with Rocq 9.3 (D54). dbcert does not use it.
 * **Optional, user's call:** wiring up `rocq-mcp-evolve` as an MCP server
   would speed up the proof work that is left. It needs Rocq 9.1.1 and a
   client-side `mcpServers` entry, neither of which can be done from
