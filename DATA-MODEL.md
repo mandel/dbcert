@@ -364,7 +364,7 @@ Until DECISIONS D50, the `intersect`/`except` row read "a NULL never
 matches a NULL", and `having max(b) = 0` dropped the group whose maximum
 was 0. Neither was the semantics: both came from bugs in Q*cert's
 JavaScript runtime, which runs the generated code and is trusted, not
-verified. The fix is `upstream/qcert-js-bag-operations.patch`, and
+verified. The fix is in Q*cert, mandel/qcert#4 (`upstream/README.md`), and
 `src/tests/test_runtime.mjs` checks the runtime's operators against
 their Coq definitions.
 
