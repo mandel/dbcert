@@ -24,6 +24,7 @@ test_compile_sql
 _CoqProject
 qcert
 dbcert-*
+!upstream/dbcert-pull-request.md
 
 _build/
 .depend.extr
