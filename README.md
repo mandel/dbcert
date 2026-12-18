@@ -63,8 +63,10 @@ library, point the build at its source tree instead:
 
 ### Rebuilding from the Rocq sources
 
-Everything dbcert runs is built from the Rocq sources of the chain; no
-generated file is committed:
+Everything dbcert runs is built from the Rocq sources of the chain, and
+none of it is committed. The only generated files in the repository are
+the golden files in `src/tests/golden/`, the JavaScript and the output
+the tests expect, which only the tests read:
 
 | Built | From | By |
 |---|---|---|
@@ -108,7 +110,7 @@ make -C src clean && make
 
 ### The compiler in JavaScript
 
-With js_of_ocaml (5.6 or later; 5.6.0 and 6.0.1 are tested) installed, `make -C src js` also builds
+With js_of_ocaml (5.6 or later; 5.6.0, 6.0.1 and 6.5.0 are tested) installed, `make -C src js` also builds
 `src/dbcert.js`, the same compiler as a JavaScript module, with no native
 code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
 text holding one query and the CREATE TABLE statements it is typed
