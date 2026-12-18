@@ -34,6 +34,9 @@ eval_sql_query.mli
 
 dbcert.js
 test_compile_sql.js
+# Built by tsc from src/lib/index.mts (make -C src lib)
+src/lib/index.mjs
+src/lib/index.d.mts
 *.byte
 
 node_modules/

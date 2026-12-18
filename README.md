@@ -100,6 +100,7 @@ TypeScript's `tsc`):
 | `make test-properties` | property tests of the library's marshalling, and of the runtime's bag operations against their Coq definitions (`RUNS=` cases each) |
 | `make test-differential` | hand-written and generated queries, on dbcert, SQLite and, where its semantics agrees, alasql (`QUERIES=`, `SEED=`) |
 | `make test-browser` | the library in headless Chromium: the same results as under Node.js, a precompiled query under a Content-Security-Policy, and the demo page |
+| `make test-package` | the npm package: packed, installed in an empty project, and used from ES modules, CommonJS and TypeScript |
 
 The last three need the development dependencies in
 `src/tests/package.json`: `npm ci --prefix tests`, and for
@@ -122,8 +123,13 @@ style of alasql: each query goes through the verified compiler and runs
 as the JavaScript it produces. `make -C src js lib` builds it (TypeScript
 5 or later), as `src/lib/index.mjs` with its types in `index.d.mts`.
 
+It is the npm package `dbcert`, which `package.json` describes: `npm
+pack` builds it (with `make -C src js lib`, so from a checkout where
+`make` has run) and writes its tarball, which holds `dbcert.js`, the
+library, and their TypeScript types, and depends on no other package.
+
 ```
-import { DBCert } from './src/lib/index.mjs';
+import { DBCert } from 'dbcert';
 
 const db = new DBCert();
 db.exec('create table emp (name text, age int, boss bool);');
@@ -204,6 +210,16 @@ db.exec("select name from emp where name like 'A%';");
 Under Node.js the library loads `src/dbcert.js` itself. In a browser,
 load `dbcert.js` with a `<script>` tag first, or pass the compiler as
 `new DBCert({ compiler })`. DECISIONS D43 describes the design.
+
+The package has one implementation, an ES module, for both module
+systems: `import { DBCert } from 'dbcert'`, and, from CommonJS,
+`require('dbcert')`, which Node.js 22.12 and later load without a flag;
+both give the same `DBCert` and `SQLError` classes. `dbcert/compiler` is
+`dbcert.js` itself, a CommonJS module, for a bundler that builds the
+library for a browser: `import compiler from 'dbcert/compiler'`, then
+`new DBCert({ compiler })`. `make -C src test-package` packs the package,
+installs it in an empty project, and checks all three, and that a
+TypeScript project type-checks against it (DECISIONS D55).
 
 ### A demo page
 
