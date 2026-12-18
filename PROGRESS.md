@@ -121,8 +121,8 @@ Pull requests into `next`, one per step.
 |---|---|---|
 | `package.json`: ESM, CommonJS and TypeScript types | **#18** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
 | Browser demo page | **#19** | `src/demo/` (D56): CREATE TABLE statements, tables as JSON and SQL in, a result table out, with seven examples and the compiled code. `make -C src test-browser` checks each example in Chromium against the page's `run` under Node.js. |
-| README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | **PR** | D57. The README overstated what is proved: the theorem stops at ImpEJson, and `imp2JS` is trusted; it now says so, with the theorem's axioms (`make -C src assumptions`). |
-| PR description for the maintainers, and the upstream patches with their rationale | to do | |
+| README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | **#20** | D57. The README overstated what is proved: the theorem stops at ImpEJson, and `imp2JS` is trusted; it now says so, with the theorem's axioms (`make -C src assumptions`). |
+| PR description for the maintainers, and the upstream patches with their rationale | **PR** | D58. `upstream/dbcert-pull-request.md` is the description for proposing `next` to dbcert/dbcert. `upstream/README.md` is now one section per upstream repository: the branch to propose, its base, each change with its fork PR and rationale, the order, and the statement guard's results against the upstream bases (0 statements changed in the dependencies; in dbcert, the one approved notation). The guard has two more buckets, hints and extraction directives, and its self-test (19 cases) runs in CI. The patch files are removed, all merged into the fork branches; the js_of_ocaml one was fixed upstream in 6.1.0. |
 
 ## Phase 3 — Runtime and execution: done
 

@@ -47,14 +47,13 @@
 
 open Js_of_ocaml
 
-(* Strings, between JavaScript (UTF-16) and OCaml (UTF-8).  The
-   conversions of js_of_ocaml 5.6 (caml_utf8_of_utf16 and
-   caml_utf16_of_utf8 in its runtime's mlBytes.js) are each off by one at
-   the edge of the surrogates: going in, U+10FC00 to U+10FFFF become two
-   U+FFFD each; coming out, U+D7FF becomes U+FFFD (DECISIONS D49).  These
-   use the JavaScript engine's own UTF-8 codec instead.  A string with a
-   lone surrogate is not Unicode text, and has no UTF-8 form: [to_utf8]
-   gives [None] for it, where js_of_ocaml would put U+FFFD. *)
+(* Strings, between JavaScript (UTF-16) and OCaml (UTF-8).  These use
+   the JavaScript engine's own UTF-8 codec.  Before 6.1.0, js_of_ocaml's
+   conversions were each off by one at the edge of the surrogates: going
+   in, U+10FC00 to U+10FFFF became two U+FFFD each; coming out, U+D7FF
+   became U+FFFD (DECISIONS D49, D58).  A string with a lone surrogate is
+   not Unicode text, and has no UTF-8 form: [to_utf8] gives [None] for
+   it, and dbcert reports an error, where js_of_ocaml puts U+FFFD. *)
 let encode : Js.js_string Js.t -> Js.js_string Js.t Js.opt =
   Js.Unsafe.js_expr
     "(function (s) { try { return unescape(encodeURIComponent(s)); } catch (e) { return null; } })"

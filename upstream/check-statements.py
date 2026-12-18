@@ -10,7 +10,8 @@ Axiom, Parameter, the Require lines and the comments.
 A clean run means no statement changed and the port only rewrote tactics.
 Import lines are reported separately, because a version port legitimately
 drops imports of modules the new standard library no longer has, and that
-is not a statement change.
+is not a statement change; so are hint declarations, extraction
+directives, Ltac bodies, plugin loading and two syntactic migrations.
 
 Usage:  check-statements.py OLD_TREE NEW_TREE [-v]
 """
@@ -121,6 +122,63 @@ def strip_proofs(text, strip_ltac=False):
 
 PLUGIN_DECL = re.compile(r'^\s*(Declare\s+ML\s+Module|Register)\b')
 
+# A hint only steers proof search (auto, eauto, typeclass resolution), and an
+# Extract directive only chooses the OCaml that extraction writes for a
+# constant, which is trusted, not proved.  Neither is a statement.  Rocq 9.3
+# forbids hints that are terms rather than references, and a backend made
+# optional changes where a constant is realized, so both get their own
+# bucket -- printed, never hidden, and only for whole commands that start
+# with these words.
+HINT = re.compile(r'^\s*(?:#\[[^\]]*\]\s*)*(?:(?:Local|Global|Export)\s+)?Hint\b')
+EXTRACT = re.compile(r'^\s*Extract\s+(?:Inlined\s+)?(?:Constant|Inductive)\b')
+
+def drop_commands(lines, start):
+    """Drop each command whose first line matches `start`, through the
+    line that ends it, and the Require lines and blank lines."""
+    out, skipping = [], False
+    for l in lines:
+        if skipping:
+            if ENDS_STMT.search(l):
+                skipping = False
+            continue
+        if start.match(l):
+            skipping = not ENDS_STMT.search(l)
+            continue
+        if l.strip() and not REQUIRE.match(l):
+            out.append(l)
+    return out
+
+def strip_comments(text):
+    """Coq comments, nested, outside strings."""
+    out, depth, i, in_str = [], 0, 0, False
+    while i < len(text):
+        two = text[i:i + 2]
+        if in_str:
+            if depth == 0:
+                out.append(text[i])
+            if text[i] == '"':
+                in_str = False
+            i += 1
+        elif two == '(*':
+            depth, i = depth + 1, i + 2
+        elif two == '*)' and depth > 0:
+            depth, i = depth - 1, i + 2
+        else:
+            if text[i] == '"':
+                in_str = True
+            if depth == 0:
+                out.append(text[i])
+            i += 1
+    return ''.join(out)
+
+def only_ltac(path):
+    """An added file that holds Ltac definitions only, with comments and
+    Require lines: tactic code, not statements."""
+    with open(path, encoding='utf-8', errors='replace') as f:
+        lines = strip_proofs(strip_comments(f.read()), strip_ltac=True)
+    rest = [l for l in lines if l.strip() and l != '<ltac>' and not REQUIRE.match(l)]
+    return not rest and '<ltac>' in lines
+
 def drop_plugin(lines):
     return [l for l in lines if not PLUGIN_DECL.match(l)]
 
@@ -128,9 +186,10 @@ def difflines(a, b):
     return [l for l in difflib.unified_diff(a, b, lineterm='', n=0)
             if l.startswith(('+', '-')) and not l.startswith(('+++', '---'))]
 
-def statements(path, strip_ltac=False):
+def statements(path, strip_ltac=False, comments=True):
     with open(path, encoding='utf-8', errors='replace') as f:
-        return strip_proofs(f.read(), strip_ltac)
+        text = f.read()
+    return strip_proofs(text if comments else strip_comments(text), strip_ltac)
 
 def walk(root):
     for base, _, files in os.walk(root):
@@ -155,9 +214,14 @@ def main():
     changed_space = []        # notation respacing forced by the new lexer
     changed_ltac = []         # only the body of an Ltac definition differs
     changed_plugin = []       # only plugin loading / name registration differs
+    changed_hints = []        # only hint declarations differ (and imports)
+    changed_extract = []      # only extraction directives differ (and imports)
     for rel in sorted(set(old) | set(new)):
         if rel not in old:
-            changed_statements.append((rel, ["file added"]))
+            if only_ltac(new[rel]):
+                changed_ltac.append((rel, ["file added, with Ltac definitions only"]))
+            else:
+                changed_statements.append((rel, ["file added"]))
             continue
         if rel not in new:
             changed_statements.append((rel, ["file removed"]))
@@ -179,9 +243,19 @@ def main():
             continue
         diff = [l for l in difflib.unified_diff(a, b, lineterm='', n=0)
                 if l.startswith(('+', '-')) and not l.startswith(('+++', '---'))]
-        body = [l for l in diff if not REQUIRE.match(l[1:])]
+        body = [l for l in diff if l[1:].strip() and not REQUIRE.match(l[1:])]
         if not body:
             changed_imports.append((rel, diff))
+            continue
+        # Hints and extraction directives are compared without comments,
+        # which say nothing to Rocq, so that the comment explaining a new
+        # directive does not hide what the directive is.
+        ca, cb = statements(old[rel], comments=False), statements(new[rel], comments=False)
+        if drop_commands(ca, HINT) == drop_commands(cb, HINT):
+            changed_hints.append((rel, diff))
+            continue
+        if drop_commands(ca, EXTRACT) == drop_commands(cb, EXTRACT):
+            changed_extract.append((rel, diff))
             continue
         # If normalising the field attribute makes the two sides equal, the
         # only thing that changed is instance-vs-coercion, not the field.
@@ -207,6 +281,8 @@ def main():
     print("notation respacing only:           %d" % len(changed_space))
     print("Ltac (tactic) bodies only:         %d" % len(changed_ltac))
     print("plugin loading declarations only:  %d" % len(changed_plugin))
+    print("hint declarations only:            %d" % len(changed_hints))
+    print("extraction directives only:        %d" % len(changed_extract))
     print("STATEMENT differences:             %d" % len(changed_statements))
     if verbose:
         for rel, diff in changed_attrs:
@@ -215,6 +291,14 @@ def main():
                 print("   " + l)
         for rel, diff in changed_plugin:
             print("\n-- plugin loading %s" % rel)
+            for l in diff:
+                print("   " + l)
+        for rel, diff in changed_hints:
+            print("\n-- hints %s" % rel)
+            for l in diff:
+                print("   " + l)
+        for rel, diff in changed_extract:
+            print("\n-- extraction %s" % rel)
             for l in diff:
                 print("   " + l)
         for rel, diff in changed_ltac:
