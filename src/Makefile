@@ -169,6 +169,12 @@ test-differential: dbcert.js lib/index.mjs
 test-browser: dbcert.js lib/index.mjs
 	node tests/test_browser.mjs
 
+# What the soundness theorem rests on: Rocq's Print Assumptions, after
+# make.  The README explains the list.
+assumptions: proofextr
+	printf '%s\n' 'From DBCert Require Import theories.ToEJson.' \
+	  'Print Assumptions sql_query_to_imp_no_opt_is_sound.' | rocq repl -q -R . DBCert
+
 # The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
 # needs dbcert.js at run time, not to build.
 TSC=tsc

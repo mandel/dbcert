@@ -2375,3 +2375,53 @@ RUNS=1000` (11 and 10); `test-differential` (1173 comparisons with
 SQLite, 693 with rows, 212 with alasql); `test-browser` (4). The golden
 files are unchanged, so the generated code is the same. `.v` files of
 dbcert touched: 0. `Admitted` / `admit.`: 0 / 0.
+
+### D57. The README's sections on what is verified, the SQL, size, and rebuilding (Phase 6)
+
+**Problem.** The brief asks for README sections on what is verified and
+what is not, the supported SQL subset, bundle size, and rebuilding from
+the Rocq sources, updating the README rather than replacing it.
+
+**What writing them found.** The README said that the verified part was
+"the translation from SQLCoq ... to JavaScript: `sql_query_to_js`". The
+theorem, `sql_query_to_imp_no_opt_is_sound`, is about
+`sql_query_to_imp false`, which stops at Q*cert's ImpEJson: the last
+step, `imp2JS`, which prints ImpEJson as JavaScript through JsAst, is
+Q*cert's back end, which no theorem covers, and the optimizing path
+(`-optim`) is not covered either. ARCHITECTURE.md (Phase 0) said so; the
+README did not. The section now states the theorem, its hypotheses on
+the database, what it does not cover, and its axioms, and `imp2JS` is in
+the list of what is trusted.
+
+**Decision.**
+
+* **What is verified.** The theorem in words; what it does not cover;
+  its axioms, from `Print Assumptions`, which a new target, `make -C src
+  assumptions`, prints: 105 names, 93 of them opaque parameters realized
+  at extraction and 12 propositions (5 from Rocq's standard library, 3
+  equality specifications in Q*cert, 3 statements about floats in
+  SQLToNRACert's `AxiomFloat.v` and dbcert's `FAAC`, which is false for
+  IEEE floats and confined by `AxiomFloat.v` to `sum` and `avg` on
+  floats, which dbcert's SQL cannot express). The existing list of what
+  is trusted stays, and a table says, file by file, what runs and its
+  status.
+* **The SQL dbcert accepts.** A summary of DATA-MODEL.md §1, §3 and §4,
+  which stays the reference: each of its claims is a test. The summary's
+  claims were checked against `dbcert.js` (the refusals of `join`, `order
+  by` with and without `group by`, `min`, `distinct` and scalar
+  subqueries; `sum` and `max` of only NULLs).
+* **Size and speed.** Measured: `dbcert.js` is 960 kB, 176 kB with gzip
+  -9 and 137 kB with brotli (Phase 2's 1.12 MB was with js_of_ocaml 5.6
+  and Rocq 8.x's extraction); the library 25.5 kB, 7.3 kB gzipped;
+  loading the compiler about 25 ms; compiling one of `unit.sql`'s 49
+  queries 6.7 ms at the median and 33 ms at most; their JavaScript 6 kB to
+  227 kB, 32 kB at the median, the size to watch (D36).
+* **Rebuilding from the Rocq sources.** What is generated from what, by
+  which command; the commands from a clean switch; how to check a
+  rebuild (the golden files, `Admitted`, the assumptions); and how to
+  build against a local checkout of a dependency.
+
+**Checked.** `make -C src assumptions` on the Rocq 9.3 switch prints the
+105 assumptions the section describes. No code changes but the
+Makefile's new target. `.v` files touched: 0. `Admitted` / `admit.`:
+0 / 0.
