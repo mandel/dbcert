@@ -30,11 +30,15 @@
 // - under a Content-Security-Policy that forbids evaluating code
 //   (script-src 'self'), compiling at run time fails with an EvalError,
 //   and a query from db.precompile, loaded with db.load, runs and gives
-//   Node.js's rows (D38).
+//   Node.js's rows (D38);
+// - the demo page (src/demo) shows, for each of its examples, the rows,
+//   the tables after an INSERT, or the error, and the compiled code,
+//   that its own run function gives under Node.js.
 
 import assert from 'node:assert';
 import fs from 'node:fs';
 import http from 'node:http';
+import { createRequire } from 'node:module';
 import path from 'node:path';
 import url from 'node:url';
 import { chromium } from 'playwright';
@@ -207,7 +211,8 @@ const pages = {
 };
 
 // Served from src/: these files, and the pages above.
-const served = new Set(['/dbcert.js', '/lib/index.mjs', '/runtime/loader.mjs']);
+const served = new Set(['/dbcert.js', '/lib/index.mjs', '/runtime/loader.mjs',
+                        '/demo/index.html', '/demo/demo.mjs']);
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript' };
 const server = http.createServer((req, res) => {
   const p = new URL(req.url, 'http://localhost').pathname;
@@ -281,6 +286,48 @@ try {
     assert.strictEqual(outcome.exec, 'EvalError');
     assert.deepStrictEqual(outcome.rows, preRows);
     assert.ok(preRows.length === 2);
+    assert.deepStrictEqual(errors, []);
+    await page.close();
+  });
+
+  await check('the demo page shows, for each example, what run gives under Node.js', async () => {
+    const demo = await import(path.join(src, 'demo', 'demo.mjs'));
+    const compiler = createRequire(import.meta.url)(path.join(src, 'dbcert.js'));
+    const text = v => v === null || v === undefined ? 'NULL' : String(v);
+    const shown = rows => {
+      const columns = [...new Set(rows.flatMap(r => Object.keys(r)))];
+      return [columns, ...rows.map(r => columns.map(c => text(r[c])))];
+    };
+    const { page, errors } = await open('/demo/index.html');
+    await page.waitForSelector('#result > *');
+    for (let i = 0; i < demo.examples.length; i++) {
+      await page.selectOption('#example', { index: i });
+      const got = await page.evaluate(() => ({
+        error: document.querySelector('#result .error')?.textContent,
+        tables: [...document.querySelectorAll('#result table')].map(t =>
+          [...t.rows].map(r => [...r.cells].map(c => c.textContent))),
+        code: document.getElementById('code').textContent,
+      }));
+      const want = demo.run(DBCert, compiler, demo.schema, JSON.stringify(demo.data), demo.examples[i][1]);
+      const label = demo.examples[i][0];
+      if (want.error !== undefined) {
+        assert.strictEqual(got.error, want.error, label);
+        continue;
+      }
+      assert.strictEqual(got.error, undefined, label);
+      const tables = want.rows !== undefined
+        ? (want.rows.length > 0 ? [shown(want.rows)] : [])
+        : Object.values(want.tables).map(shown);
+      assert.deepStrictEqual(got.tables, tables, label);
+      if (want.code !== undefined) assert.strictEqual(got.code, want.code, label);
+    }
+    const kinds = demo.examples.map(([, q]) => {
+      const r = demo.run(DBCert, compiler, demo.schema, JSON.stringify(demo.data), q);
+      return r.error !== undefined ? 'error' : r.rows !== undefined ? 'rows' : 'changed';
+    });
+    console.log('     ' + demo.examples.length + ' examples: ' +
+                ['rows', 'changed', 'error'].map(k => kinds.filter(x => x === k).length + ' ' + k).join(', '));
+    assert.ok(['rows', 'changed', 'error'].every(k => kinds.includes(k)));
     assert.deepStrictEqual(errors, []);
     await page.close();
   });
