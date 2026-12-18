@@ -161,6 +161,14 @@ SEED=20261217
 test-differential: dbcert.js lib/index.mjs
 	node tests/test_differential.mjs $(QUERIES) $(SEED)
 
+# The library in headless Chromium, through Playwright (D53): the corpus
+# and library calls give what they give under Node.js, and a precompiled
+# query runs under a Content-Security-Policy.  It needs Playwright and its
+# Chromium: npm ci --prefix tests, then npx playwright install chromium
+# from tests/, once.
+test-browser: dbcert.js lib/index.mjs
+	node tests/test_browser.mjs
+
 # The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
 # needs dbcert.js at run time, not to build.
 TSC=tsc
@@ -191,7 +199,7 @@ clean: Makefile.coq
 
 # Generate _CoqProject and Makefile.coq
 Makefile.coq Makefile.coq.conf: _CoqProject $(FILES)
-	coq_makefile -f _CoqProject $(FILES) -o Makefile.coq INSTALLDEFAULTROOT = DBCert
+	rocq makefile -f _CoqProject $(FILES) -o Makefile.coq INSTALLDEFAULTROOT = DBCert
 
 _CoqProject: Makefile.conf _CoqProject.base
 	cp _CoqProject.base _CoqProject

@@ -24,8 +24,10 @@ https://nodejs.org/en/download/
 
 ### Install Opam
 
-Q*cert depends on `wasm` 1.0.1, whose opam package requires OCaml < 4.13,
-so create the switch with OCaml 4.12:
+dbcert builds with OCaml 4.12 to 4.14: continuous integration uses
+4.12.1 and the development toolchain 4.14.1. Q*cert's WebAssembly
+backend, which dbcert does not use, is the separate opam package
+`coq-qcert-wasm`; its `wasm` library requires OCaml < 4.13.
 
 ```
 sudo curl -sL https://raw.githubusercontent.com/ocaml/opam/master/shell/install.sh > install.sh
@@ -60,7 +62,7 @@ library, point the build at its source tree instead:
 
 ### The compiler in JavaScript
 
-With js_of_ocaml (5.6 or later) installed, `make -C src js` also builds
+With js_of_ocaml (5.6 or later; 5.6.0 and 6.0.1 are tested) installed, `make -C src js` also builds
 `src/dbcert.js`, the same compiler as a JavaScript module, with no native
 code and no Rocq library. It exports `compileSQL(sql)`, which compiles SQL
 text holding one query and the CREATE TABLE statements it is typed
@@ -84,6 +86,33 @@ In a browser, a plain `<script src="dbcert.js">` defines a single global,
 native build, byte for byte. Under js_of_ocaml OCaml integers have 32
 bits, so integer literals above 2147483647 are refused there (DECISIONS
 D35).
+
+### Tests, and continuous integration
+
+From `src/`, after `make` and `make js lib` (the library needs
+TypeScript's `tsc`):
+
+| Target | What it checks |
+|---|---|
+| `make test` | the runtime; the compiler, natively, on the corpus, against the golden files; the command line and the Node.js runner |
+| `make test-js` | the same golden files with the js_of_ocaml build, `dbcert.js`, the data model, the library, and the corpus through the library |
+| `make test-properties` | property tests of the library's marshalling, and of the runtime's bag operations against their Coq definitions (`RUNS=` cases each) |
+| `make test-differential` | hand-written and generated queries, on dbcert, SQLite and, where its semantics agrees, alasql (`QUERIES=`, `SEED=`) |
+| `make test-browser` | the library in headless Chromium: the same results as under Node.js, and a precompiled query under a Content-Security-Policy |
+
+The last three need the development dependencies in
+`src/tests/package.json`: `npm ci --prefix tests`, and for
+`test-browser`, once, `npx playwright install chromium` from
+`src/tests`.
+
+`.github/workflows/ci.yml` runs all of them on every pull request and
+every push to `next`, on a clean opam switch built from
+`coq-dbcert.opam` (OCaml 4.12.1, Rocq 9.0 and the pinned forks), which
+is cached between runs. It also fails if a `.v` file of `src/theories`
+contains `Admitted` or `admit`. Two of the forks, mandel/SQLFormalSemantics
+and mandel/sqltonracert, are private: the workflow reads them with the
+repository secret `FORKS_TOKEN`, a fine-grained token with read-only
+access to their contents. DECISIONS D53 has the details.
 
 ## Using dbcert as a JavaScript library
 
