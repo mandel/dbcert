@@ -113,16 +113,19 @@ Pull requests into `next`, one per step.
 | Differential tests against SQLite (better-sqlite3), and alasql where semantics agree | **PR** | `src/tests/test_differential.mjs` (D52): 91 hand-written and 300 generated queries (seeded), each on three databases, 1173 comparisons with SQLite and 212 with alasql; dbcert's §4 differences go through model queries written from the documentation. alasql is not the reference where it has known bugs: `not in` with a NULL (AlaSQL#1414) and aggregates of an enclosing query's columns (AlaSQL#1416), where dbcert and SQLite give SQL's result; both are hand-written cases, and the generator now makes the second. They found three bugs in Q*cert's JavaScript runtime (`intersect`/`except` depending on row order, `max` returning the number 0; D50, `upstream/qcert-js-bag-operations.patch`, with `tests/test_runtime.mjs` checking the runtime against Bag.v), set operations parsed right-associatively (D51, `upstream/sqltonracert-setop-precedence.patch`), the verified semantics' `in` on tuples with NULLs (a new §4 row) and four loosely worded refusals (§3). Both patches are merged, as mandel/qcert#4 and mandel/sqltonracert#3. |
 | GitHub Actions: opam switch, extraction, jsoo, OCaml tests, JS tests in Node and headless Chromium | **#16** | `.github/workflows/ci.yml` and `src/tests/test_browser.mjs` (D53), dry-run step by step on a clean opam switch. That first opam install of the chain found two problems upstream, fixed by mandel/qcert#5 (the WebAssembly backend becomes the optional `coq-qcert-wasm`), mandel/sqltonracert#4 and mandel/SQLFormalSemantics#2 and #3 (`rocq makefile`; dbcert's own `src/Makefile` too), all merged, and js_of_ocaml 6's renamed global, fixed in `dbcertJS.ml`. Every suite passes on the git pins. |
 
-## Phase 6 — Packaging and docs: in progress
+## Phase 6 — Packaging and docs: done
 
-Pull requests into `next`, one per step.
+Merged into `next` through mandel/dbcert#18 to #21, and #24 for the
+PR description, which `.gitignore` had kept out of #21. Alongside them,
+#23 gives CI's reading of the forks a time limit and four tries, after
+#20 failed twice on a GitHub outage before building anything.
 
 | Step | Status | Notes |
 |---|---|---|
 | `package.json`: ESM, CommonJS and TypeScript types | **#18** | The npm package `dbcert` (D55): one ES module for `import` and `require` (Node.js ≥ 22.12), types for both, `dbcert/compiler` for bundlers, `prepack` builds. `make -C src test-package` packs, installs and uses it, in CI. |
 | Browser demo page | **#19** | `src/demo/` (D56): CREATE TABLE statements, tables as JSON and SQL in, a result table out, with seven examples and the compiled code. `make -C src test-browser` checks each example in Chromium against the page's `run` under Node.js. |
 | README: verified and unverified, the SQL subset, bundle size, rebuilding from the Rocq sources | **#20** | D57. The README overstated what is proved: the theorem stops at ImpEJson, and `imp2JS` is trusted; it now says so, with the theorem's axioms (`make -C src assumptions`). |
-| PR description for the maintainers, and the upstream patches with their rationale | **#21**, and **PR** for the description | D58. `upstream/dbcert-pull-request.md` is the description for proposing `next` to dbcert/dbcert; `.gitignore`'s `dbcert-*` kept it out of #21, so it is committed separately, with an exception for it. `upstream/README.md` is now one section per upstream repository: the branch to propose, its base, each change with its fork PR and rationale, the order, and the statement guard's results against the upstream bases (0 statements changed in the dependencies; in dbcert, the one approved notation). The guard has two more buckets, hints and extraction directives, and its self-test (19 cases) runs in CI. The patch files are removed, all merged into the fork branches; the js_of_ocaml one was fixed upstream in 6.1.0. |
+| PR description for the maintainers, and the upstream patches with their rationale | **#21**, **#24** | D58. `upstream/dbcert-pull-request.md` is the description for proposing `next` to dbcert/dbcert; `.gitignore`'s `dbcert-*` kept it out of #21, so it is committed in #24, with an exception for it. `upstream/README.md` is now one section per upstream repository: the branch to propose, its base, each change with its fork PR and rationale, the order, and the statement guard's results against the upstream bases (0 statements changed in the dependencies; in dbcert, the one approved notation). The guard has two more buckets, hints and extraction directives, and its self-test (19 cases) runs in CI. The patch files are removed, all merged into the fork branches; the js_of_ocaml one was fixed upstream in 6.1.0. |
 
 ## Phase 3 — Runtime and execution: done
 
@@ -151,7 +154,7 @@ through #6.
 | `.v` files touched | 0 |
 | `Admitted` / `admit.` | 0 / 0 |
 
-## Port to Rocq 9.3 — PRs
+## Port to Rocq 9.3 — done
 
 Rocq 9.3.1 with rocq-stdlib 9.2.0, OCaml 4.14.2 (Rocq 9.3 needs 4.14),
 dune 3.25, js_of_ocaml 6.5.0 (DECISIONS D54).
@@ -168,7 +171,7 @@ dune 3.25, js_of_ocaml 6.5.0 (DECISIONS D54).
 Q*cert's WebAssembly backend (`coq-qcert-wasm`) cannot be installed with
 Rocq 9.3: its `wasm` 1.0.1 needs OCaml < 4.13.
 
-## OCaml 5 — PRs
+## OCaml 5 — done
 
 The user asked whether OCaml 5.3 or later can be used. It can: on OCaml
 5.5.2 (the latest release) with Rocq 9.3.1, the whole chain installs
@@ -179,7 +182,7 @@ golden files as on 4.14.2 (DECISIONS D59).
 |---|---|---|
 | Q*cert | merged, mandel/qcert#7 | drops the `< 5.0` bound on OCaml from `coq-qcert.opam`, a precaution never tested |
 | SQLFormalSemantics, SQLToNRACert, JsAst | unchanged | no OCaml upper bound |
-| dbcert | **PR** | `src/Makefile` no longer passes `-cclib -lunix`, which OCaml 5 cannot find and findlib already covers; CI and the README move to OCaml 5.5.2 |
+| dbcert | merged, mandel/dbcert#22 | `src/Makefile` no longer passes `-cclib -lunix`, which OCaml 5 cannot find and findlib already covers; CI and the README move to OCaml 5.5.2 |
 
 ## Port to Rocq 9.0 — done
 
