@@ -264,4 +264,32 @@ Section ToEJson.
       None
   .
 
+  (* BENCHMARK: the queries the compilation of [qsql] goes through, from
+     NRAe to ImpEJson, each with its language and Q*cert's statistics for
+     it (CompStat: the size of the term). With [opt], the path is the one
+     [sql_query_to_imp true] takes, optimizers included; without, the
+     verified path of [sql_query_to_imp false]. The compiler never calls
+     this: it only reports, for dbcert-bench. *)
+  Definition sql_query_stages (opt:bool) qsql : list (string * string) :=
+    if weak_well_formed_q qsql then
+      let qalg := query_optim (sql_query_to_alg qsql) in
+      if is_translatable_q qalg then
+        if well_formed_q qalg then
+          if more_well_formed_q qalg then
+            let qnra := Q_nraenv (query_to_nraenv_top qalg) in
+            let path :=
+                if opt
+                then EnhancedCompiler.QDriver.get_path_from_source_target source middle
+                else L_nraenv::L_nnrc::L_nnrs::L_nnrs_imp::L_imp_data::L_imp_ejson::nil
+            in
+            let dv := EnhancedCompiler.QDriver.driver_of_path config path in
+            List.map
+              (fun q => (name_of_query q, EnhancedCompiler.QStat.json_stat_of_query q))
+              (EnhancedCompiler.QDriver.compile dv qnra)
+          else nil
+        else nil
+      else nil
+    else nil
+  .
+
 End ToEJson.

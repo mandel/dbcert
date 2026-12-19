@@ -54,6 +54,14 @@ import { createRequire } from 'node:module';
 const src = path.join(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const require = createRequire(import.meta.url);
 const { DBCert } = await import(path.join(src, 'lib', 'index.mjs'));
+
+// DBCERT_OPTIM=1 runs every compilation through Q*cert's optimisers
+// (dbcert -optim), outside the soundness theorem, to test them: the
+// results must be the same.
+if (process.env.DBCERT_OPTIM === '1') {
+  createRequire(import.meta.url)(path.join(src, 'dbcert.js')).setOptim(true);
+  console.log("DBCERT_OPTIM=1: compiling through Q*cert's optimisers");
+}
 const Database = require('better-sqlite3');
 const alasql = require('alasql');
 

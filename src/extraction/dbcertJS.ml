@@ -323,7 +323,14 @@ let () =
   let parse = Js.Unsafe.inject (Js.wrap_callback parse) in
   let prepare = Js.Unsafe.inject (Js.wrap_callback prepare) in
   let runtime = Js.Unsafe.inject (Js.string Dbcert_lib.runtime) in
+  (* setOptim(true) makes every later compilation run Q*cert's optimisers
+     (Dbcert_lib.default_optim), outside the soundness theorem: for the
+     tests and benchmarks that measure them, not for users. *)
+  let set_optim =
+    Js.Unsafe.inject (Js.wrap_callback (fun (b : bool Js.t) ->
+        Dbcert_lib.default_optim := Js.to_bool b)) in
   if commonjs then begin
+    Js.export "setOptim" set_optim;
     Js.export "compileSQL" compile_sql;
     Js.export "compile" compile;
     Js.export "declare" declare;
@@ -334,4 +341,5 @@ let () =
     Js.Unsafe.set Js.Unsafe.global "dbcert"
       (Js.Unsafe.obj
          [| ("compileSQL", compile_sql); ("compile", compile); ("declare", declare)
-          ; ("parse", parse); ("prepare", prepare); ("runtime", runtime) |])
+          ; ("parse", parse); ("prepare", prepare); ("runtime", runtime)
+          ; ("setOptim", set_optim) |])
