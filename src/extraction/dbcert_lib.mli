@@ -77,6 +77,12 @@ type debug =
   { sqlalg : string            (** the SQLAlg query *)
   ; nraenv : string            (** its translation to NRAe *)
   ; nraenv_optimized : string  (** the optimised NRAe query *)
+  ; stages : (string * string) list Lazy.t
+      (** for benchmarks: each query the compilation goes through, from
+          NRAe to ImpEJson, on the path [~optim] selects, as its language
+          and Q*cert's statistics for it (a JSON object holding its
+          size); empty if the verified compiler refused the query.  Lazy:
+          computing it compiles the query once more *)
   }
 
 (** The type of a column. *)
@@ -112,6 +118,12 @@ type query_result =
 (** A table, as a CREATE TABLE statement declares it. *)
 type table = { table_name : string; table_columns : (string * column_type) list }
 
+(** The default of every [?optim] argument below, and the setting
+    {!prepare} uses: [false] unless a test or a benchmark sets it, to run
+    the same code through Q*cert's optimisers, which the soundness
+    theorem does not cover. *)
+val default_optim : bool ref
+
 (** [compile_all sql] compiles every query in [sql].  CREATE TABLE
     statements declare the schema the queries that follow are typed
     against, exactly as in a file passed to the command line interface.
@@ -123,7 +135,7 @@ type table = { table_name : string; table_columns : (string * column_type) list 
     with its own error.
 
     [optim] runs Q*cert's optimisers between NRAe and Imp.  It defaults to
-    [false], which is the setting the soundness theorem of [ToEJson.v]
+    [!default_optim], [false], which is the setting the soundness theorem of [ToEJson.v]
     covers. *)
 val compile_all :
   ?optim:bool -> ?debug:bool -> string -> (query_result list, error) result

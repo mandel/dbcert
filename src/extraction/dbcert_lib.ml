@@ -57,6 +57,7 @@ type debug =
   { sqlalg : string
   ; nraenv : string
   ; nraenv_optimized : string
+  ; stages : (string * string) list Lazy.t
   }
 
 type column_type = Int | Text | Bool | Float
@@ -156,7 +157,8 @@ let compile_query_unguarded ~optim ~debug qselect =
       | Some ((qalg, qNRA), qNRAopt) ->
           Some { sqlalg = string_of_query qalg
                ; nraenv = string_of_nra qNRA
-               ; nraenv_optimized = string_of_nra qNRAopt }
+               ; nraenv_optimized = string_of_nra qNRAopt
+               ; stages = lazy (Sql_query_to_js.sql_query_stages schemaJS optim qSQLCoqJS) }
       | None -> None
   in
   let explain check =
@@ -285,7 +287,12 @@ let unbound_parameter text (p : Sql_prepare.placeholder) =
         parameters; the JavaScript library binds them."
        (Sql_explain.at text p.offset))
 
-let compile_all ?(optim = false) ?(debug = false) sql =
+(* The default of [?optim] below, and the setting [prepare] uses.  Only
+   tests and benchmarks set it, to run Q*cert's optimisers (DECISIONS
+   D7: the default, [false], is the setting the soundness theorem covers). *)
+let default_optim = ref false
+
+let compile_all ?(optim = !default_optim) ?(debug = false) sql =
   reset_schema ();
   declared := [];
   let acc = ref [] in
@@ -330,7 +337,7 @@ let declarations sql =
   | Ok () -> Ok (List.rev !tables, !queries)
   | Error e -> Error e
 
-let compile ?(optim = false) sql =
+let compile ?(optim = !default_optim) sql =
   match compile_all ~optim sql with
   | Error e -> Error e
   | Ok [] -> Error No_query
@@ -341,7 +348,7 @@ let compile ?(optim = false) sql =
            Ok { code; result_columns = q.columns; tables = List.rev !declared })
   | Ok l -> Error (Multiple_queries (List.length l))
 
-let compile_sql ?(optim = false) sql =
+let compile_sql ?(optim = !default_optim) sql =
   match compile ~optim sql with
   | Error e -> Error e
   | Ok c -> Ok c.code
@@ -489,7 +496,7 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
   let describe o = "parameter " ^ string_of_int (number o + 1) in
   let compile_bound q =
     declared := !tables;
-    match compile_query ~optim:false ~debug:false q with
+    match compile_query ~optim:!default_optim ~debug:false q with
     | Error e -> raise (Invalid e)
     | Ok r ->
         (match r.javascript with

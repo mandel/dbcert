@@ -160,6 +160,14 @@ SEED=20261217
 test-differential: dbcert.js lib/index.mjs
 	node tests/test_differential.mjs $(QUERIES) $(SEED)
 
+# The same tests, and the golden results, with every query compiled
+# through Q*cert's optimisers (-optim), which the soundness theorem does
+# not cover: the results must not change.
+test-optim: $(PROGRAM) dbcert.js lib/index.mjs
+	./tests/run-golden.sh -optim
+	DBCERT_OPTIM=1 node tests/test_properties.mjs $(RUNS)
+	DBCERT_OPTIM=1 node tests/test_differential.mjs $(QUERIES) $(SEED)
+
 # The library in headless Chromium, through Playwright (D53): the corpus
 # and library calls give what they give under Node.js, and a precompiled
 # query runs under a Content-Security-Policy.  It needs Playwright and its
