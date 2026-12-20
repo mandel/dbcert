@@ -248,7 +248,7 @@ try {
     }));
     assert.deepStrictEqual(g, {
       dbcert: 'object', compileSQL: 'undefined', runtime: 'undefined',
-      members: ['compile', 'compileSQL', 'declare', 'parse', 'prepare', 'runtime'],
+      members: ['compile', 'compileSQL', 'declare', 'parse', 'prepare', 'runtime', 'setOptim'],
     });
     assert.deepStrictEqual(errors, []);
     await page.close();

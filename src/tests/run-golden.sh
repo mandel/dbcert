@@ -18,6 +18,12 @@
 # Usage, from the src/ directory:
 #   tests/run-golden.sh          check against the golden files
 #   tests/run-golden.sh -u       regenerate the golden files
+#   tests/run-golden.sh -optim   compile with -optim (Q*cert's optimisers,
+#                                outside the soundness theorem) and check
+#                                only that every query gives the results
+#                                recorded in golden/<case>.run: the
+#                                compiler's output and the JavaScript
+#                                differ by design
 #
 # Each case with a database is also compiled with -esm and run again; the
 # results must be the same as with -link.
@@ -40,7 +46,9 @@ golden="$here/golden"
 work=${TMPDIR:-/tmp}/dbcert-golden.$$
 
 update=no
+optim=
 [ "$1" = "-u" ] && update=yes
+[ "$1" = "-optim" ] && optim=-optim
 
 # case: <sql file> <database file or -> 
 cases="
@@ -68,7 +76,7 @@ while read -r sql db; do
     case_status=0
 
     # Compile.  -output keeps the generated files out of the source tree.
-    "$DBCERT" -output "$out/$case.js" "$sql" > "$out/$case.raw" 2>&1 || true
+    "$DBCERT" $optim -output "$out/$case.js" "$sql" > "$out/$case.raw" 2>&1 || true
     sed -e "s|$out/||g" "$out/$case.raw" > "$out/$case.out"
 
     # Execute, when there is a database to run against.
@@ -76,7 +84,7 @@ while read -r sql db; do
     if [ "$db" != "-" ]; then
         # One -link pass compiles every query in the file, emitting
         # linked-<case>.js, linked-<case>_1.js, ... in query order.
-        "$DBCERT" -link -output "$out/linked-$case.js" "$sql" \
+        "$DBCERT" $optim -link -output "$out/linked-$case.js" "$sql" \
             > /dev/null 2>&1 || true
         for js in "$out/linked-$case".js "$out/linked-$case"_*.js; do
             [ -f "$js" ] || continue
@@ -86,7 +94,7 @@ while read -r sql db; do
         done
         # The same queries as ES modules, dbcert -esm (the precompiled
         # mode), must give the same results, under the same names.
-        "$DBCERT" -esm -output "$out/esm-$case.js" "$sql" \
+        "$DBCERT" $optim -esm -output "$out/esm-$case.js" "$sql" \
             > /dev/null 2>&1 || true
         for m in "$out/esm-$case".mjs "$out/esm-$case"_*.mjs; do
             [ -f "$m" ] || continue
@@ -104,7 +112,9 @@ while read -r sql db; do
         done
         echo "updated $case"
     else
-        for f in "$case.out" "$case.run"; do
+        files="$case.out $case.run"
+        [ -n "$optim" ] && files="$case.run"
+        for f in $files; do
             if ! diff -u "$golden/$f" "$out/$f" > "$out/$f.diff" 2>&1; then
                 echo "FAIL $f"; cat "$out/$f.diff"; case_status=1
             fi
@@ -115,6 +125,7 @@ while read -r sql db; do
         fi
         for js in "$out/$case".js "$out/$case"_*.js; do
             [ -f "$js" ] || continue
+            [ -n "$optim" ] && continue
             b=$(basename "$js")
             if ! cmp -s "$golden/$b" "$js"; then
                 echo "FAIL $b (generated JavaScript differs)"; case_status=1

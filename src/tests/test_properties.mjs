@@ -24,10 +24,19 @@
 import assert from 'node:assert';
 import path from 'node:path';
 import url from 'node:url';
+import { createRequire } from 'node:module';
 import fc from 'fast-check';
 
 const src = path.join(path.dirname(url.fileURLToPath(import.meta.url)), '..');
 const { DBCert } = await import(path.join(src, 'lib', 'index.mjs'));
+
+// DBCERT_OPTIM=1 runs every compilation through Q*cert's optimisers
+// (dbcert -optim), outside the soundness theorem, to test them: the
+// results must be the same.
+if (process.env.DBCERT_OPTIM === '1') {
+  createRequire(import.meta.url)(path.join(src, 'dbcert.js')).setOptim(true);
+  console.log("DBCERT_OPTIM=1: compiling through Q*cert's optimisers");
+}
 
 const numRuns = Number(process.argv[2] ?? 100);
 
