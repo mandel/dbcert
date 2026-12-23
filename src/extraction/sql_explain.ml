@@ -358,22 +358,23 @@ let resolve tables all_tables chain ?(aliases = []) (r, a) =
   | None ->
       if List.mem_assoc a aliases then None
       else
+        (* A column that a subquery does not name hides those of the
+           enclosing queries. *)
         let rec find d = function
-          | [] -> None
+          | [] -> unknown_column tables all_tables chain a
           | scope :: rest ->
-              (match List.find_opt (fun s -> List.mem (Named a) s.columns) scope with
-               | Some s -> Some (d, s)
-               | None -> find (d + 1) rest)
+              (* In an item, a name refers to its first column of that name. *)
+              let having c =
+                List.find_opt
+                  (fun s -> List.find_opt (fun c' -> column_name c' = a) s.columns = Some c)
+                  scope
+              in
+              (match having (Renamed a), having (Named a) with
+               | Some s, _ -> renamed_column a s a
+               | None, Some s -> Some (d, s)
+               | None, None -> find (d + 1) rest)
         in
-        (match find 0 chain with
-         | Some r -> Some r
-         | None ->
-             (match
-                List.find_opt (fun s -> List.mem (Renamed a) s.columns)
-                  (all_sources chain)
-              with
-              | Some s -> renamed_column a s a
-              | None -> unknown_column tables all_tables chain a))
+        find 0 chain
 
 (* The columns a term uses, outside of aggregates when [outside]. *)
 let rec columns_of ~outside = function
@@ -432,9 +433,15 @@ let rec check_query stage tables all_tables chain q =
       in
       duplicates sources;
       let chain = sources :: chain in
+      (* A column of this FROM hides the alias of the same name. *)
+      let is_column a =
+        List.exists (fun s -> List.exists (fun c -> column_name c = a) s.columns) sources
+      in
       let aliases =
         match sel with
-        | Select_list l -> List.filter_map (fun (t, a) -> Option.map (fun a -> (a, t)) a) l
+        | Select_list l ->
+            List.filter (fun (a, _) -> not (is_column a))
+              (List.filter_map (fun (t, a) -> Option.map (fun a -> (a, t)) a) l)
         | Select_star -> []
       in
       let resolve ?aliases an = resolve tables all_tables chain ?aliases an in
@@ -621,6 +628,11 @@ and check_duplicate_names resolve sel =
       in
       go l
 
+(* The messages of [ToCoq] that are already said in terms of the query. *)
+let is_own_words msg =
+  String.starts_with ~prefix:"Unsupported: the alias " msg
+  || String.starts_with ~prefix:"Unsupported: the subquery " msg
+
 (* The messages of [ToCoq], said in terms of the query. *)
 let front_end_message msg =
   let prefix = "This query is not supported for the following reason: " in
@@ -644,6 +656,7 @@ let front_end_message msg =
       "Unsupported: an aggregate inside another, as in sum(max(a))."
   | "IN cannot be preceded by *" ->
       "* cannot stand before IN: list the columns, as in (a, b) in (select ...)."
+  | msg when is_own_words msg -> msg ^ "."
   | msg ->
       let after prefix =
         let n = String.length prefix in
@@ -676,7 +689,17 @@ let query stage tables all_tables q =
 (** Why the front end refused [q]; [msg] is its [Failure] message, or
     [None] for an exception that has none. *)
 let front_end tables all_tables q msg =
-  match query Front_end tables all_tables q with
+  (* The walk below does not see these refusals: keep the front end's own
+     words for them. *)
+  let own_words =
+    match msg with
+    | Some msg ->
+        let m = front_end_message msg in
+        if is_own_words m then Some m else None
+    | None -> None
+  in
+  match (if own_words <> None then own_words
+         else query Front_end tables all_tables q) with
   | Some m -> m
   | None ->
       (match msg with

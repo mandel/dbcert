@@ -15,7 +15,7 @@
 // Differential tests: dbcert's results against SQLite's and alasql's
 // (Phase 5, DECISIONS D52).  Run from the src/ directory, after make js
 // lib and npm ci --prefix tests:
-//   node tests/test_differential.mjs [generated queries] [seed]
+//   node tests/test_differential.mjs [generated queries] [seed] [unqualified queries]
 //
 // Every query runs on dbcert, through the library, and on SQLite
 // (better-sqlite3), on the same tables, and the two must give the same
@@ -34,6 +34,11 @@
 // written out the same way, as SQL defines them: pred any/all (...) with
 // exists, keeping the three-valued logic, and intersect all/except all
 // with row_number().
+//
+// Those queries qualify every column.  A second generator, at the end,
+// leaves names unqualified, over tables whose names clash on purpose,
+// and asks less: dbcert may refuse such a query, but must not give it
+// rows other than SQLite's.
 //
 // The generator stays inside what dbcert compiles: it leaves out the few
 // constructs DECISIONS D52 lists, which dbcert refuses loudly, so that a
@@ -59,6 +64,7 @@ const alasql = require('alasql');
 
 const generatedCount = Number(process.argv[2] ?? 300);
 const seed = Number(process.argv[3] ?? 20261217);
+const unqualifiedCount = Number(process.argv[4] ?? 400);
 
 // ---------------------------------------------------------------------------
 // The schema, and the tables the queries run on
@@ -67,7 +73,7 @@ const schema = {
   t: [['a', 'int'], ['b', 'int'], ['s', 'text'], ['f', 'bool']],
   u: [['c', 'int'], ['d', 'int'], ['e', 'text']],
 };
-const createSQL = Object.entries(schema)
+const createSQL = schema => Object.entries(schema)
   .map(([n, cols]) => `create table ${n} (${cols.map(([c, ty]) => c + ' ' + ty).join(', ')});`)
   .join('\n');
 
@@ -129,20 +135,20 @@ function randomTables(r, nulls) {
 const norm = v => (typeof v === 'boolean' ? (v ? 1 : 0) : typeof v === 'bigint' ? Number(v) : v);
 const canon = rows => rows.map(row => JSON.stringify(row.map(norm))).sort();
 
-function runDbcert(sql, tables) {
+function runDbcert(sql, tables, of = schema) {
   const db = new DBCert();
-  db.exec(createSQL);
-  for (const [n, cols] of Object.entries(schema)) {
+  db.exec(createSQL(of));
+  for (const [n, cols] of Object.entries(of)) {
     db.tables[n] = tables[n].map(row => Object.fromEntries(cols.map(([c], i) => [c, row[i]])));
   }
   return db.exec(sql).map(row => Object.values(row));
 }
 
-function runSqlite(sql, tables) {
+function runSqlite(sql, tables, of = schema) {
   const db = new Database(':memory:');
   try {
-    db.exec(createSQL);
-    for (const [n, cols] of Object.entries(schema)) {
+    db.exec(createSQL(of));
+    for (const [n, cols] of Object.entries(of)) {
       const insert = db.prepare(`insert into ${n} values (${cols.map(() => '?').join(', ')})`);
       for (const row of tables[n]) insert.run(...row.map(norm));
     }
@@ -507,6 +513,11 @@ const tupleIn = (terms, not, sub, cols) => ({
   row: 'in with a tuple',
 });
 const bag = (op, l, r, cols) => ({ sql: `${l} ${op} ${r}`, sqlite: bagModel(op, l, r, cols, cols), row: op });
+// An unqualified name that is both a name of a select list and a column:
+// as in SQLite, the query it is in and then the enclosing ones are
+// searched, each for a column of its from before a name of its select.
+// alasql does not follow this order.
+const alias = (sql, sqlite = sql) => ({ sql, sqlite, row: 'alias resolution', skip: ['a name both an alias and a column'] });
 
 const hand = [
   // Projections, joins, conditions
@@ -629,6 +640,29 @@ const hand = [
     sqlite: `select x.a as a from t x where x.a not in (${bagModel('except', 'select y.c as c from u y', 'select z.b as c from t z', ['c'], ['c'])})`,
     row: 'except in a subquery',
   },
+  // A column of from before a name of the same select.
+  alias('select a as b, count(*) as n from t group by a, b'),
+  alias('select count(*) as a from t group by a'),
+  alias('select b as a, count(*) as n from t group by b, a having a = 1'),
+  alias('select a as k, count(*) as b from t group by a, b having b > 0'),
+  // A column of a subquery's from before a name of an enclosing select.
+  alias('select a as d from t group by a having 2 = any (select d from u)',
+    'select a as d from t group by a having exists (select 1 from u where d = 2)'),
+  alias('select a as d from t group by a having a >= all (select d from u where d < 2)',
+    'select a as d from t group by a having not exists (select 1 from u where d < 2 and (a >= d) is not true)'),
+  alias('select a as c from t group by a having a in (select c from u)'),
+  alias('select a as c from t group by a having exists (select e as e from u where c = 4)'),
+  alias('select a as d from t group by a having exists (select c as c from u where c in (select a as a from t where d = 2))'),
+  alias('select a as v from t group by a having exists (select q.v as w from (select c as v from u) q where v = 4)'),
+  alias('select a as c from t group by a having exists (select d as k from u group by d, c having c = 4)'),
+  // A name of a select before a column of an enclosing query.
+  alias('select a as k from t where exists (select d as a from u group by d having a = 2)'),
+  alias('select a as b from t group by a having exists (select d as b from u group by d having b = 4)'),
+  // Names of a select list in group by and having, without any clash.
+  alias('select a as k, count(*) as n from t group by k having n > 1'),
+  // The first of two columns of a name, given with AS, then not.
+  alias('select a from (select b as a, a from t) q'),
+  alias('select a as k from t group by a having exists (select c as c from u where c = k)'),
 ];
 
 function handTests() {
@@ -665,6 +699,8 @@ const alasqlSkips = [
   // columns, in a subquery, over the subquery's group, not over the
   // enclosing query's; SQL, SQLite and dbcert take the latter.
   ["an aggregate of an enclosing query's columns", /^$/],
+  // Where a name is both a select list's and a column, alasql takes either.
+  ['a name both an alias and a column', /^$/],
 ];
 
 // ---------------------------------------------------------------------------
@@ -735,6 +771,164 @@ for (let i = 0; i < generatedCount; i++) {
   compare(test, randomTables(r, true), 'random tables with NULLs', false);
   compare(test, randomTables(r, false), 'random tables without NULLs', true);
 }
+
+// ---------------------------------------------------------------------------
+// Unqualified names.  The tables share column names, and the select lists
+// name columns like columns of the same and of other tables, so that what
+// a name refers to depends on the order of resolution.
+
+const clashSchema = {
+  t: [['a', 'int'], ['b', 'int'], ['c', 'int']],
+  u: [['a', 'int'], ['c', 'int'], ['d', 'int']],
+  v: [['b', 'int'], ['d', 'int'], ['e', 'int']],
+};
+
+function unqualifiedGenerator(r) {
+  const anyName = () => r.pick(['a', 'b', 'c', 'd', 'e', 'k']);
+  let fresh = 0;
+  // A name, most often one that is in scope.
+  const name = scope => (scope.length && r.chance(0.85) ? r.pick(scope) : anyName());
+  // The items of from in scope, and now and then a name qualified by one.
+  const visible = [];
+  const ref = scope => (visible.length && r.chance(0.08) ? `${r.pick(visible)}.${name(scope)}` : name(scope));
+
+  function from(depth) {
+    if (depth > 0 && r.chance(0.2)) {
+      let q = query(depth - 1, [], r.chance(0.5) ? 1 : 2);
+      if (q.cols.length === 1 && r.chance(0.2)) {
+        const other = query(0, [], 1);
+        q = { sql: `${q.sql} union ${other.sql}`, cols: q.cols };
+      }
+      const as = `q${fresh++}`;
+      return { sql: `(${q.sql}) ${as}`, as, cols: q.cols };
+    }
+    const table = r.pick(Object.keys(clashSchema));
+    return { sql: table, as: table, cols: clashSchema[table].map(([c]) => c) };
+  }
+
+  function condition(depth, scope) {
+    const k = r.int(0, depth > 0 ? 7 : 2);
+    if (k === 0) return `${ref(scope)} = ${r.int(0, 3)}`;
+    if (k === 1) return `${ref(scope)} ${r.pick(['<', '<=', '=', '<>'])} ${ref(scope)}`;
+    if (k === 2) return `${ref(scope)} > ${r.int(0, 2)}`;
+    if (k <= 5) return `${k === 5 ? 'not ' : ''}exists (${query(depth - 1, scope, 1).sql})`;
+    return `${ref(scope)} ${k === 7 ? 'not ' : ''}in (${query(depth - 1, scope, 1).sql})`;
+  }
+
+  // A query, inside enclosing queries whose names are [outer].
+  function query(depth, outer, width) {
+    const items = [from(depth)];
+    if (r.chance(0.1)) items.push(from(0));
+    const own = items.flatMap(i => i.cols);
+    const inScope = own.length && r.chance(0.7) ? own : [...own, ...outer];
+    const depthBefore = visible.length;
+    visible.push(...items.map(i => i.as));
+    const select = Array.from({ length: width }, () => {
+      const col = ref(inScope);
+      return { col, as: r.chance(0.5) ? anyName() : null };
+    });
+    const aliases = select.filter(i => i.as).map(i => i.as);
+    const scope = () => {
+      const k = r.next();
+      if (k < 0.45 || (!aliases.length && !outer.length)) return own;
+      if (k < 0.75 && aliases.length) return aliases;
+      return outer.length ? outer : own;
+    };
+    const rendered = select.map(i => (i.as ? `${i.col} as ${i.as}` : i.col));
+    const cols = select.map(i => i.as ?? i.col.split('.').pop());
+    let tail = '';
+    if (r.chance(0.45)) tail += ` where ${condition(depth, scope())}`;
+    if (r.chance(0.45)) {
+      const group = select.map(i => (i.as && r.chance(0.5) ? i.as : i.col));
+      if (r.chance(0.2)) group.push(name(scope()));
+      if (width > 1 || outer.length === 0) {
+        if (r.chance(0.3)) {
+          const as = anyName();
+          rendered.push(`count(*) as ${as}`);
+          cols.push(as);
+          aliases.push(as);
+        }
+      }
+      tail += ` group by ${group.join(', ')}`;
+      if (r.chance(0.7)) {
+        tail += ` having ${r.chance(0.15) ? 'count(*) > 1' : condition(depth, scope())}`;
+      }
+    }
+    visible.length = depthBefore;
+    return { sql: `select ${rendered.join(', ')} from ${items.map(i => i.sql).join(', ')}${tail}`, cols };
+  }
+
+  return () => query(2, [], r.int(1, 2)).sql;
+}
+
+const clashFixed = {
+  t: [[1, 1, 2], [1, 2, 3], [2, 0, 1], [3, null, 0], [null, 3, null]],
+  u: [[2, 1, 0], [3, 3, 1], [0, null, 2], [null, 2, 3]],
+  v: [[1, 0, 3], [0, 2, 1], [2, 1, null], [3, 3, 2]],
+};
+
+function randomClashTables(r) {
+  const v = () => (r.chance(0.1) ? null : r.int(0, 3));
+  return Object.fromEntries(Object.entries(clashSchema).map(([n, cols]) =>
+    [n, Array.from({ length: r.int(0, 5) }, () => cols.map(v))]));
+}
+
+function unqualified(count) {
+  const r = rng(seed);
+  const next = unqualifiedGenerator(r);
+  let skipped = 0;
+  let refused = 0;
+  let equal = 0;
+  let nonEmptyEqual = 0;
+  let different = 0;
+  for (let i = 0; i < count; i++) {
+    const sql = next();
+    // dbcert's union keeps duplicates (DATA-MODEL.md §4).
+    const model = sql.replaceAll(' union ', ' union all ');
+    let outcome = 'equal';
+    let rows = 0;
+    for (const tables of [clashFixed, randomClashTables(r)]) {
+      let expected;
+      let actual;
+      try {
+        expected = canon(runSqlite(model, tables, clashSchema));
+      } catch {
+        outcome = 'skipped';
+        break;
+      }
+      try {
+        actual = canon(runDbcert(sql + ';', tables, clashSchema));
+      } catch (e) {
+        if (e.name === 'SQLError') {
+          outcome = 'refused';
+          break;
+        }
+        actual = e.message;
+      }
+      rows += expected.length;
+      try {
+        assert.deepStrictEqual(actual, expected);
+      } catch {
+        outcome = 'different';
+        failures++;
+        console.log(`FAIL unqualified #${i} (seed ${seed})\n     ${sql}\n     tables: ${JSON.stringify(tables)}\n` +
+          `     dbcert gives ${JSON.stringify(actual)}, SQLite ${JSON.stringify(expected)}`);
+        break;
+      }
+    }
+    if (outcome === 'skipped') skipped++;
+    else if (outcome === 'refused') refused++;
+    else if (outcome === 'different') different++;
+    else {
+      equal++;
+      if (rows > 0) nonEmptyEqual++;
+    }
+  }
+  console.log(`\n${count} queries with unqualified names (seed ${seed}): ${skipped} refused by SQLite and skipped, ` +
+    `${refused} refused by dbcert, ${equal} equal to SQLite (${nonEmptyEqual} with rows), ${different} different`);
+}
+
+unqualified(unqualifiedCount);
 
 console.log(`\n${tests.length} hand-written and ${generatedCount} generated queries (seed ${seed}): ` +
   `${checks} comparisons with SQLite (${nonEmpty} with rows), ${alasqlRuns} with alasql, ${failures} failures`);
