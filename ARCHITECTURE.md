@@ -205,15 +205,13 @@ nothing in any query that compiles (D44).
   runs Q*cert's NRAᵉ/NNRC/NNRSimp optimisers through the generic driver),
   (2) `imp2JS` (ImpEJson → JsAst → JavaScript text, Q*cert's unverified
   back end), (3) the JS runtime that implements the ImpEJson operators.
-* `Axiom FAAC : AxiomFloat.float_add_assoc_comm` instantiates the record
-  declared in `sqltonracert/src/jsql/aux/AxiomFloat.v`, i.e. assumes float
-  addition is associative and commutative. That file is explicit that this
-  is **false** for IEEE arithmetic, and that its use is confined to the
-  correctness of `sum` and `avg` on floats; the compiler's own correctness
-  and the other aggregates, functions and predicates do not depend on it.
-  The same file declares three further axioms it argues are valid but
-  unprovable because the functions are only realised at extraction:
-  `float_max_assoc`, `float_max_comm` and `float_of_int_pos`.
+* Float `sum` and `avg` (`sum.`, `avg.`) are refused by `is_translatable_q`:
+  SQLFS adds floats in bag order, the compiled plan in list order, and float
+  addition is not associative. dbcert declares no axiom.
+  `sqltonracert/src/jsql/aux/AxiomFloat.v` declares three axioms it argues are
+  valid but unprovable because the functions are only realised at extraction:
+  `float_max_assoc`, `float_max_comm` and `float_of_int_pos`; the theorem
+  depends on the first two only.
 
 Extraction (`src/extraction/SQLJSExtraction.v`):
 

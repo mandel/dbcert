@@ -438,25 +438,30 @@ contain no `Admitted` and no `admit`.
   set it.
 
 **Its axioms.** `make -C src assumptions` prints what the theorem rests
-on (`Print Assumptions`): 105 names. 93 are parameters, types and
+on (`Print Assumptions`): 100 names. 93 are parameters, types and
 functions the proofs treat as opaque: Rocq's primitive floats and
 integers, and Q*cert's float functions, SQL dates, URI encoding,
 optimizer logging and WebAssembly, which extraction realizes in OCaml
-(trusted, below). 12 are propositions:
+(trusted, below). 7 are propositions:
 
-* 5 from Rocq's standard library: `Classical_Prop.classic`,
-  `Eqdep.Eq_rect_eq.eq_rect_eq`, and three specifications of primitive
+* 3 from Rocq's standard library: `Classical_Prop.classic`,
+  `Eqdep.Eq_rect_eq.eq_rect_eq`, and one specification of primitive
   floats (`FloatAxioms`);
-* 3 from Q*cert, that the equality functions of floats, dates and date
-  periods decide equality;
-* 4 about floats. Three are in SQLToNRACert's `AxiomFloat.v`: `float_max`
-  is associative and commutative, and `float_of_int` of a positive
-  integer is a positive float or infinity, true statements about
-  functions realized only at extraction. The fourth is dbcert's `FAAC`,
-  that float addition is associative and commutative, which IEEE
-  arithmetic is not: `AxiomFloat.v` confines its use to the compilation
-  of `sum` and `avg` on floats. dbcert's SQL has no float column and no
-  float literal, so no query it compiles computes on floats.
+* 2 from Q*cert, that the equality functions of dates and date periods
+  decide equality: statements about types the proofs treat as opaque,
+  and which no SQL query reaches (SQLCoq has no dates);
+* 2 about floats, in SQLToNRACert's `AxiomFloat.v`: `float_max` is
+  associative and commutative, statements about a function realized only
+  at extraction.
+
+The theorem does not assume that float addition is associative or
+commutative, which it is not: the verified translation refuses `sum` and
+`avg` on floats. Nor does it assume anything about equality of floats:
+Q*cert decides it with a proved function, for which NaN is equal to
+itself and `+0` differs from `-0`, where the JavaScript runtime compares
+numbers the IEEE 754 way; that difference is in the back end, which is
+trusted (below). dbcert's SQL has no float column and no float literal,
+so no query it compiles computes on floats.
 
 Everything around it is trusted, not proved:
 
