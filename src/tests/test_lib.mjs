@@ -192,6 +192,41 @@ await check('queries the compiler refuses are explained in terms of the query', 
   }
 });
 
+// Names that dbcert refuses rather than resolve to something else, with
+// the message.  t is the table of sample(); u is declared here.
+for (const [what, sql, message] of [
+  ['a column of FROM hides an alias, in HAVING',
+   'select a as b from t group by a, s having b = 1;',
+   'HAVING uses column b, which is neither grouped (GROUP BY a, s) nor inside an aggregate, as in max(b).'],
+  ['a column that a subquery does not name hides an alias of an enclosing query',
+   'select d as a from u group by d having 7 = any (select a from (select a from t) as q);',
+   /^a: the subquery q does not name its column a with AS/],
+  ['a column that a subquery does not name hides a column of an enclosing query',
+   'select a from t where 2 = any (select a from (select a from t where a = 2) as q);',
+   /^a: the subquery q does not name its column a with AS/],
+  ['a later column of a subquery cannot take the name of an unnamed one',
+   'select d as c from (select d, count(*) as d from u group by d) as q;',
+   /^Unsupported: the subquery q has two columns named d/],
+  ['nor be reached by that name through the subquery',
+   'select q.a from (select a, count(*) as a from t group by a) as q;',
+   /^Unsupported: the subquery q has two columns named a/],
+  ['an alias cannot be used in the WHERE of its query',
+   'select a as k from t where k = 1;',
+   /^Unsupported: the alias k cannot be used in WHERE/],
+  ['an alias used in WHERE is not an alias of an enclosing query',
+   'select a as k from t group by a having exists (select c as k from u where k = 1);',
+   /^Unsupported: the alias k cannot be used in WHERE/],
+  ['an alias used below WHERE is not a column of an enclosing query',
+   'select a from t where exists (select c as a from u where exists (select d as d from u where a = 1));',
+   /^Unsupported: the alias a cannot be used in WHERE/],
+]) {
+  await check(what, () => {
+    const db = sample();
+    db.exec('create table u (c int, d int);');
+    assert.throws(() => db.exec(sql), { name: 'SQLError', message }, sql);
+  });
+}
+
 // --- Integers
 
 await check('int columns take numbers and bigints', () => {
