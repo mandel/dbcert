@@ -171,6 +171,49 @@ async function main() {
       assert.deepStrictEqual(queryExec(q, { u: rows }), rows);
     }],
   ];
+
+  // §3 One column name, one type: the compiled code names fields without types.
+  const names = 'create table t (a int);\ncreate table s (a text);\ncreate table r (a int);\n';
+  const namesDb = { t: [{ a: n(1) }], s: [{ a: 'hello' }], r: [{ a: n(5) }] };
+  const twoTypes = name => ({ error: 'Unsupported: the column name ' + name + ' is used with two types' });
+  const namesCases = [
+    ['select * from t as u, s as u;', twoTypes('u.a')],
+    ['select t.a as x, s.a as x from t, s;', twoTypes('x')],
+    ['select t.a as x, r.a as y from t, r union select * from r, s;', twoTypes('a')],
+    ['select * from t as u, r as u;', { error: 'two items named u' }],
+    ['select t.a as x, r.a as x from t, r;', { error: 'two columns named x' }],
+    ['select v.p, w.q from (select u.a as p from t as u) v, (select u.a as q from s as u) w;',
+     [{ p: n(1), q: 'hello' }]],
+    // nested queries share no record; the same as with distinct aliases
+    ['select u.a from r as u where exists (select u.a from s as u);', [{ a: n(5) }]],
+    ['select u.a from r as u where exists (select v.a from s as v);', [{ a: n(5) }]],
+    ["select u.a from r as u, t as o where exists (select u.a from s as u where o.a = 1 and u.a = 'hello');",
+     [{ a: n(5) }]],
+    ["select u.a from r as u, t as o where exists (select u.a from s as u where o.a = 2 and u.a = 'hello');",
+     []],
+    ["select u.a from r as u, t as o where exists (select v.a from s as v where o.a = 1 and v.a = 'hello');",
+     [{ a: n(5) }]],
+    ["select u.a from r as u, t as o where exists (select v.a from s as v where o.a = 2 and v.a = 'hello');",
+     []],
+  ];
+  for (const [sql, expected] of namesCases) {
+    extra.push([sql, () => {
+      const r = dbcert.compile(names + sql);
+      if (expected.error !== undefined) {
+        assert.ok(r.error !== undefined, 'compiled, expected an error');
+        assert.ok(r.error.includes(expected.error), r.error.slice(0, 120));
+      } else {
+        assert.ok(r.ok !== undefined, r.error);
+        const q = loadQuery(r.ok.code, dbcert.runtime);
+        assert.deepStrictEqual(queryExec(q, namesDb, r.ok.columns), expected);
+      }
+    }]);
+  }
+  extra.push(['a table with a column name of two types is rejected', () => {
+    const r = dbcert.compile('create table w (a int, a text);\nselect * from w;');
+    assert.ok(r.error !== undefined && r.error.includes(twoTypes('w.a').error), r.error);
+  }]);
+
   for (const [name, check] of extra) {
     try { check(); console.log('ok   §2 ' + name); }
     catch (e) { failures++; console.log('FAIL §2 ' + name + '\n     ' + e.message.split('\n')[0]); }

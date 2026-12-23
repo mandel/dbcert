@@ -131,7 +131,14 @@ a message naming the construct:
 * set operations and `in` whose two sides the front end names
   differently: `ToCoq` renames with `string_of_attribute_name` (`t_a`)
   where the marshalling joins table and column with `.` (`t.a`), so
-  `table t union table t` returned no row (DECISIONS D41).
+  `table t union table t` returned no row (DECISIONS D41);
+* a column name used with two types in one record: the columns of a
+  table; the columns of the `from` items of a `select`, whose product is
+  also the slice of the environment; the columns of a select list. The
+  extraction of `TnullTD.attribute_to_string` drops the type from field
+  names, which is harmless only without this; dbcert relies on this check
+  for the results of what it runs. Nested queries share no record: the
+  environment nests their slices (`jsql/env/EnvToNRAEnv.v`).
 
 It returns `Ok ()` or an error and never rewrites the query.
 
@@ -172,7 +179,8 @@ nothing in any query that compiles (D44).
   values handed to the verified function.
 * Attribute names become `Attr_Z | Attr_string | Attr_bool | Attr_float`
   (typed names; the extraction of `TnullTD.attribute_to_string` strips the
-  type again, `src/extraction/SQLJSExtraction.v:47-54`).
+  type again, `src/extraction/SQLJSExtraction.v`; see (b') for the check
+  this relies on).
 * `NULL` is encoded as `NullValues.Value_bool None` regardless of type
   (`src/extraction/sql_compiler.ml:78`).
 * Comparison predicates are normalised to `<`, `<=`, `=`, `<>`: `>` and `>=`

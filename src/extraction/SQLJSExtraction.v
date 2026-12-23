@@ -80,7 +80,18 @@ Extract Constant Qcert.Translation.Lang.ImpEJsontoWasmAst.imp_ejson_to_wasm_ast 
 (* To bypass a bug in the extraction *)
 Extract Constant Values.NullValues.FVal => "(Fset.build coq_OVal : value Fset.coq_Rcd)".
 
-(* To remove typing information in attribute names *)
+(* To remove typing information in attribute names.
+
+   This replaces a function by one that is not it: [TnullTD.attribute_to_string]
+   prefixes a digit for the type and is injective, which the proofs use, and
+   this one gives the same field name to two attributes with the same name and
+   different types.  It is harmless only if no two such attributes are fields
+   of one record: a table row, the product of the FROM items of a SELECT (and
+   the environment slice made from it) or the result of a select list.  Nested
+   queries share no record, since the environment nests their slices
+   (jsql/env/EnvToNRAEnv.v).  sql_check.ml, which every compilation goes
+   through before the verified compiler, rejects the other queries.  Nothing
+   proves that its check suffices. *)
 Extract Constant TnullTD.attribute_to_string => "
 fun a ->
   match Obj.magic a with

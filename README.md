@@ -486,10 +486,12 @@ Everything around it is trusted, not proved:
 
 `src/extraction/sql_check.ml` rejects the queries whose meaning the
 verified semantics leaves undefined, such as `<` on strings or `like`,
-which would otherwise run and return no row (DECISIONS D41). It is not
-part of the trusted base for the results of the queries dbcert runs: it
-can only refuse a query, never change one, so a query that compiles
-reaches the verified translation exactly as the front end produced it.
+which would otherwise run and return no row (DECISIONS D41). It can
+only refuse a query, never change one, so a query that compiles reaches
+the verified translation exactly as the front end produced it. It is in
+the trusted base for one thing: it must refuse every query on which the
+extraction's `attribute_to_string`, which drops the type from field
+names, would give two columns of one record the same field.
 
 `src/extraction/sql_explain.ml` writes the error messages for the
 queries the front end or the verified compiler refuses, naming the

@@ -179,6 +179,12 @@ DECISIONS D41) and the verified translation reject more. What compiles
 is:
 
 * **`create table`** with `int`, `text` and `bool` columns.
+* **Column names**: one name, one type. A name may not stand for columns
+  of two types in a table, among the tables and subqueries of one `from`
+  (`from t as u, s as u` with `t.a` an `int` and `s.a` a `text`), or in
+  a select list (`a as x, b as x`): the compiled code names the fields
+  of a row without their types. Different queries, nested or not, may
+  reuse a name.
 * **Queries**: `select [all] item, ... from from_item, ...` with optional
   `where`, `group by` and `having`; `table t`; and `union`, `intersect`,
   `except` between queries.

@@ -23,9 +23,10 @@
 
     [check] runs on the SQLCoq query, where every column has its type,
     before the verified compiler sees it.  It can only reject: an accepted
-    query reaches [Sql_query_to_js.sql_query_to_js] unchanged, so the
-    check adds nothing to what has to be trusted for the results of the
-    queries dbcert does run.
+    query reaches [Sql_query_to_js.sql_query_to_js] unchanged, so, for
+    the operators and types, the check adds nothing to what has to be
+    trusted for the results of the queries dbcert does run.  The check of
+    column names below is different: dbcert relies on it for results.
 
     What it accepts, in terms of the types of the arguments, with [NULL]
     standing for the literal, which fits any type:
@@ -37,7 +38,18 @@
       subquery (booleans included: [IN] compares values directly);
     - the two sides of [union], [intersect], [except] have the same
       column types.
-    Comparing with a [NULL] literal is allowed: it is UNKNOWN in SQL too. *)
+    Comparing with a [NULL] literal is allowed: it is UNKNOWN in SQL too.
+
+    It also rejects a column name used with two types by two columns of a
+    table, or among the columns of the FROM items and of the result of one
+    SELECT.  The verified compiler tells such columns apart, but
+    SQLJSExtraction.v drops the type from the names of the fields of a
+    record, so in the code dbcert runs one would overwrite the other.
+    Names need to be unique per record only, and the records are the rows
+    of a table, the product of the FROM items of a SELECT (and the
+    environment slice made from it) and the result of a select list.  Two
+    queries never share a record, even nested ones: the environment nests
+    their slices (jsql/env/EnvToNRAEnv.v). *)
 
 open Basics
 open Coq_sql_algebra
@@ -157,6 +169,29 @@ let extracted_name ((r, a), _) = match r with Some r -> r ^ "." ^ a | None -> a
 let column_types ctxt q : ty list =
   List.map (fun (_, t) -> Some t) (ToCoq.sql_sort ctxt q)
 
+(* [name] without the alias the front end may have made up, "_c0." *)
+let written_name name =
+  match String.index_opt name '.' with
+  | Some i when name.[0] = '_' -> String.sub name (i + 1) (String.length name - i - 1)
+  | _ -> name
+
+(* Rejects a name with two types among [columns].  A name with the same
+   type twice is one column, which is for the verified compiler's own
+   checks. *)
+let check_names columns =
+  ignore
+    (List.fold_left
+       (fun seen ((_, t) as c) ->
+         let name = extracted_name c in
+         match List.assoc_opt name seen with
+         | Some t' when t' <> t ->
+             reject "Unsupported: the column name %s is used with two types, %s and %s. dbcert's \
+                     compiled code names the fields of a row without their types, so one column \
+                     would overwrite the other; give them different names."
+               (written_name name) (string_of_ty (Some t')) (string_of_ty (Some t))
+         | _ -> (name, t) :: seen)
+       [] columns)
+
 let rec check_query ctxt = function
   | ToCoq.Sql_Table _ -> ()
   | ToCoq.Sql_Set (op, q1, q2) ->
@@ -200,8 +235,11 @@ let rec check_query ctxt = function
                 select a, b from t %s select a, b from u."
           (string_of_set_op op) (String.concat ", " n1) (String.concat ", " n2)
           (String.lowercase_ascii (string_of_set_op op))
-  | ToCoq.Sql_Select (select, from, where, group_by, having) ->
+  | ToCoq.Sql_Select (select, from, where, group_by, having) as q ->
       List.iter (function ToCoq.From_Item (q, _) -> check_query ctxt q) from;
+      (* The columns a row of the FROM items has, and those of the result. *)
+      check_names
+        (List.concat_map (ToCoq.from_item_sort ctxt) from @ ToCoq.sql_sort ctxt q);
       (match select with
        | Select_Star -> ()
        | Select_List l -> List.iter (function Select_As (a, _) -> ignore (type_of_aggterm a)) l);
@@ -265,12 +303,16 @@ and check_formula ctxt = function
           sql (String.concat ", " nl) (String.concat ", " nq)
   | Sql_Exists q -> check_query ctxt q
 
+let check_table (table, columns) =
+  check_names (List.map (fun (c, t) -> ((Some table, c), t)) columns)
+
 (** [check tables q] is [Ok ()] when [q] only uses operators on argument
-    types the verified translation defines, and otherwise an explanation
-    naming the construct.  [tables] is the schema, as in the context
+    types the verified translation defines, and no column name with two
+    types where it matters, and otherwise an explanation naming the
+    construct.  [tables] is the schema, as in the context
     [ToCoq.select] typed [q] against. *)
 let check (tables : Sqlcontext.context_tables) (q : ToCoq.sql_query) : (unit, string) result =
-  match check_query tables q with
+  match List.iter check_table tables; check_query tables q with
   | () -> Ok ()
   | exception Rejected msg -> Error msg
   (* [ToCoq.sql_sort] looks tables up in [tables]; [ToCoq.select] has
