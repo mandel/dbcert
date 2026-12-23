@@ -1382,6 +1382,9 @@ can only reject, never rewrite. Every query dbcert compiles still reaches
 `sql_query_to_js` exactly as `ToCoq` produced it, so the check adds
 nothing to the trusted base for the results of the queries that run.
 What it adds to the trust is only that it is not too lax.
+(Since then it also rejects a column name used with two types in one
+record: the extracted code, unlike the proved one, names fields without
+their types, so there the results do depend on the check.)
 
 **Found on the way, and rejected too.** Two shapes returned no row
 whatever the data, checked on `next` before this change:
