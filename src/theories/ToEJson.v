@@ -67,17 +67,6 @@ Definition imp2JS : query -> query :=
   @EnhancedCompiler.QDriver.compile_from_source_target bm enhanced_foreign_typing config middle target.
 
 
-(* We suppose some axioms on floats, see
-     https://framagit.org/formaldata/sqltonracert/-/blob/main/src/jsql/aux/AxiomFloat.v?ref_type=heads
-   for details *)
-
-Axiom FAAC : AxiomFloat.float_add_assoc_comm.
-
-Local Notation tnull_AN := (@tnull_AN FAAC).
-Local Notation tnull_ATN := (@tnull_ATN FAAC).
-Local Notation tnull_FN := (@tnull_FN FAAC).
-
-
 Section ToEJson.
 
   Variable basesort : relname -> Fset.set FAN.

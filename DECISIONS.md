@@ -277,6 +277,9 @@ substantive assumption in the trusted computing base:
 This is what the README's trusted-computing-base section must say
 (Phase 6). No proof was modified in Phase 0.
 
+(Since then `FAAC` has been removed: the verified translation refuses
+`sum` and `avg` on floats. The README has the current list of axioms.)
+
 ## Phase 1 — The compiler as a pure OCaml function
 
 ### D7. Shape of the library API
@@ -2498,7 +2501,8 @@ the list of what is trusted.
   equality specifications in Q*cert, 3 statements about floats in
   SQLToNRACert's `AxiomFloat.v` and dbcert's `FAAC`, which is false for
   IEEE floats and confined by `AxiomFloat.v` to `sum` and `avg` on
-  floats, which dbcert's SQL cannot express). The existing list of what
+  floats, which dbcert's SQL cannot express; `FAAC` has since been
+  removed, see the README). The existing list of what
   is trusted stays, and a table says, file by file, what runs and its
   status.
 * **The SQL dbcert accepts.** A summary of DATA-MODEL.md §1, §3 and §4,
