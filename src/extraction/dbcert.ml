@@ -24,6 +24,7 @@ let verbose = ref false
 let optim = ref false
 let check = ref None
 let check_input = ref false
+let explain_check = ref false
 
 (* Whether -optim-strict refused a query. *)
 let refused = ref false
@@ -50,6 +51,9 @@ let args_list =
       ("-check-input", Arg.Unit (fun () -> check_input := true),
        " With -optim-checked or -optim-strict: print the plan checked and the \
         types of its tables");
+      ("-explain-check", Arg.Unit (fun () -> explain_check := true),
+       " With -optim-checked or -optim-strict: say on stderr why a query is \
+        refused");
       ("-verbose", Arg.Unit (fun () -> verbose := true),
        "Verbose output");
     ]
@@ -84,7 +88,8 @@ let report_check fileSQL index (c : Dbcert_lib.type_check) =
     end
     else "refused, compiled without optimization"
   in
-  Printf.eprintf "%s, query %d: type check: %s\n%!" fileSQL (index + 1) decision
+  Printf.eprintf "%s, query %d: type check: %s\n%!" fileSQL (index + 1) decision;
+  Option.iter (Printf.eprintf "  %s\n%!") c.Dbcert_lib.explanation
 
 let emit fileSQL index (q : Dbcert_lib.query_result) =
   Option.iter (report_check fileSQL index) q.Dbcert_lib.type_check;
@@ -137,8 +142,8 @@ let _ =
     Printf.printf "Argument required: file with create and select queries\n"
   else
     let fileSQL = List.nth !input_files 0 in
-    match Dbcert_lib.compile_all ~optim:!optim ?check:!check ~debug:!verbose
-            (read_file fileSQL) with
+    match Dbcert_lib.compile_all ~optim:!optim ?check:!check
+            ~explain:!explain_check ~debug:!verbose (read_file fileSQL) with
     | Ok queries ->
         List.iteri (emit fileSQL) queries;
         Printf.printf "Compilation to JavaScript finished\n";

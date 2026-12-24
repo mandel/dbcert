@@ -91,6 +91,9 @@ type type_check =
   ; plan : string    (** the plan checked, in NRAe *)
   ; constant_types : (string * string) list
       (** the type of each table of the query *)
+  ; explanation : string option
+      (** for a refused query, with [~explain:true]: the operator at fault and
+          its types, on several lines ([Annot.explain]) *)
   }
 
 (** The type of a column. *)
@@ -145,9 +148,11 @@ type table = { table_name : string; table_columns : (string * column_type) list 
 
     [check] runs the optimisers too, but only on a plan that a verified type
     checker accepts: [sql_query_to_imp_checked_is_sound], in
-    [ToEJsonChecked.v], covers it.  [optim] is then ignored. *)
+    [ToEJsonChecked.v], covers it.  [optim] is then ignored.  [explain] says
+    why the checker refuses a query; it changes nothing else. *)
 val compile_all :
-  ?optim:bool -> ?check:check_mode -> ?debug:bool -> string -> (query_result list, error) result
+  ?optim:bool -> ?check:check_mode -> ?explain:bool -> ?debug:bool -> string ->
+  (query_result list, error) result
 
 (** A query compiled with everything a caller needs to run it. *)
 type compiled =

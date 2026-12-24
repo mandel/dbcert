@@ -69,6 +69,7 @@ type type_check =
   { accepted : bool
   ; plan : string
   ; constant_types : (string * string) list
+  ; explanation : string option
   }
 
 type column_type = Int | Text | Bool | Float
@@ -146,7 +147,7 @@ let declared : table list ref = ref []
 
 let declared_names () = List.rev_map (fun d -> d.table_name) !declared
 
-let compile_query_unguarded ~optim ~check ~debug qselect =
+let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
@@ -192,7 +193,10 @@ let compile_query_unguarded ~optim ~check ~debug qselect =
                   { accepted
                   ; plan = string_of_nra plan
                   ; constant_types =
-                      List.map (fun (r, t) -> (r, string_of_rtype t)) types })
+                      List.map (fun (r, t) -> (r, string_of_rtype t)) types
+                  ; explanation =
+                      if accepted || not why then None
+                      else Annot.explain plan types })
   in
   let result () =
     match checked with
@@ -239,14 +243,14 @@ let compile_query_unguarded ~optim ~check ~debug qselect =
 (* The typing pass reports some queries it cannot type with [Failure],
    and others with whatever [List.assoc] or [List.map2] raised; the
    marshalling's [failwith]s guard invariants the parser ensures. *)
-let compile_query ~optim ~check ~debug qselect =
-  let explain msg =
+let compile_query ~optim ~check ~explain:why ~debug qselect =
+  let unsupported msg =
     Error (Unsupported_query
              (Sql_explain.front_end schema_tables (declared_names ()) qselect msg))
   in
-  try compile_query_unguarded ~optim ~check ~debug qselect with
-  | Failure msg -> explain (Some msg)
-  | Not_found | Invalid_argument _ -> explain None
+  try compile_query_unguarded ~optim ~check ~explain:why ~debug qselect with
+  | Failure msg -> unsupported (Some msg)
+  | Not_found | Invalid_argument _ -> unsupported None
 
 (* INSERT, UPDATE and DELETE are run by the JavaScript library
    ([prepare]); the command line and [compile_all] compile queries. *)
@@ -333,7 +337,7 @@ let unbound_parameter text (p : Sql_prepare.placeholder) =
         parameters; the JavaScript library binds them."
        (Sql_explain.at text p.offset))
 
-let compile_all ?(optim = false) ?check ?(debug = false) sql =
+let compile_all ?(optim = false) ?check ?(explain = false) ?(debug = false) sql =
   reset_schema ();
   declared := [];
   let acc = ref [] in
@@ -349,7 +353,7 @@ let compile_all ?(optim = false) ?check ?(debug = false) sql =
         (match Sql_prepare.placeholders line with
          | p :: _ -> Error (unbound_parameter sql p)
          | [] ->
-             match compile_query ~optim ~check ~debug qselect with
+             match compile_query ~optim ~check ~explain ~debug qselect with
              | Ok q -> acc := q :: !acc; Ok ()
              | Error e -> Error e)
     | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
@@ -537,7 +541,7 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
   let describe o = "parameter " ^ string_of_int (number o + 1) in
   let compile_bound q =
     declared := !tables;
-    match compile_query ~optim:false ~check:None ~debug:false q with
+    match compile_query ~optim:false ~check:None ~explain:false ~debug:false q with
     | Error e -> raise (Invalid e)
     | Ok r ->
         (match r.javascript with
