@@ -444,14 +444,18 @@ a type. `sql_query_to_imp_checked_is_sound`, in
 type checker accepts, and compiles without optimization otherwise. The
 checker reads type annotations, produced by `src/extraction/annot.ml`,
 which is unverified and need not be trusted: the theorem holds for every
-annotation. That file is a placeholder for now, so every plan is refused.
+annotation. It infers the types of the plan by unification. A plan that
+has no type is refused: today the translation from SQL gives such plans for
+arithmetic, for `and`, `or` and `not` over some comparisons, and for `in`
+subqueries, among others.
 On the command line:
 
 * `-optim-checked` says on stderr, for each query, whether the type check
   accepted it;
 * `-optim-strict` makes a refused query an error, with exit status 2;
 * `-check-input`, with either, prints the plan checked and the types of its
-  tables.
+  tables;
+* `-explain-check`, with either, says on stderr why a query is refused.
 
 **Their axioms.** `make -C src assumptions` prints what each theorem rests
 on (`Print Assumptions`): the same 105 names for both. 93 are parameters, types and

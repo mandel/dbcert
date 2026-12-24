@@ -105,6 +105,7 @@ test: test-runtime $(PROGRAM) $(TESTPROGRAM)
 	./$(TESTPROGRAM)
 	./tests/run-golden.sh
 	./tests/test_optim_checked.sh
+	./tests/test_optim_decisions.sh
 
 # The JavaScript runtime on its own: needs Node.js only, not the compiler.
 test-runtime:
