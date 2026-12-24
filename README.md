@@ -453,8 +453,8 @@ On the command line:
 * `-check-input`, with either, prints the plan checked and the types of its
   tables.
 
-**Its axioms.** `make -C src assumptions` prints what the theorem rests
-on (`Print Assumptions`): 105 names. 93 are parameters, types and
+**Their axioms.** `make -C src assumptions` prints what each theorem rests
+on (`Print Assumptions`): the same 105 names for both. 93 are parameters, types and
 functions the proofs treat as opaque: Rocq's primitive floats and
 integers, and Q*cert's float functions, SQL dates, URI encoding,
 optimizer logging and WebAssembly, which extraction realizes in OCaml
