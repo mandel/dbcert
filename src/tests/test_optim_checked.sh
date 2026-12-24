@@ -5,10 +5,10 @@
 #
 # Usage, from the src/ directory:  tests/test_optim_checked.sh
 #
-# One query that the type check accepts, and one that it refuses: the plan of
-# an arithmetic expression has no type (NULL propagation in the translation
-# from SQL).  A change to the translation or to the checker may change which
-# queries these are.
+# One query that the type check accepts, with arithmetic and a condition with
+# "and" and "or", and one that it refuses: the plan of a unary minus has no
+# type (NULL propagation in the translation from SQL).  A change to the
+# translation or to the checker may change which queries these are.
 #
 # The files are written to a new temporary directory, which is left there.
 
@@ -28,12 +28,14 @@ check() { # check <what> <command...>
 }
 
 printf '%s\n' "create table t (a int, b text);" \
-    "select a from t where b = 'x';" > "$work/accepted.sql"
+    "select a, a + a as d from t where 2 * a < 4 or (a + 1 > 5 and b = 'y');" \
+    > "$work/accepted.sql"
 printf '%s\n' "create table t (a int, b text);" \
-    "select a from t where 2 * a < 4;" > "$work/refused.sql"
+    "select -a from t;" > "$work/refused.sql"
 cat > "$work/db.json" <<'EOF'
 { "t": [ { "a": { "$nat": 1 }, "b": "x" }, { "a": { "$nat": 5 }, "b": "y" },
-         { "a": null, "b": "x" } ] }
+         { "a": { "$nat": 7 }, "b": "x" }, { "a": null, "b": "y" },
+         { "a": { "$nat": 0 }, "b": null } ] }
 EOF
 
 # The same names in different directories, so that stdout can be compared.
@@ -70,6 +72,8 @@ rows() { "$NODE" "$runner" "$work/$1/q.js" "$work/db.json" > "$work/$1/rows"; }
 check "accepted: the query without optimization runs" rows plain-link
 check "accepted: the optimized query runs" rows checked-link
 check "accepted: the same rows" cmp "$work/plain-link/rows" "$work/checked-link/rows"
+check "accepted: 3 of the 5 rows are selected" \
+    [ "$(grep -o '"d"' "$work/checked-link/rows" | wc -l)" -eq 3 ]
 
 # A refused query.
 run plain2 refused.sql;                    plain=$?

@@ -445,9 +445,11 @@ type checker accepts, and compiles without optimization otherwise. The
 checker reads type annotations, produced by `src/extraction/annot.ml`,
 which is unverified and need not be trusted: the theorem holds for every
 annotation. It infers the types of the plan by unification. A plan that
-has no type is refused: today the translation from SQL gives such plans for
-arithmetic, for `and`, `or` and `not` over some comparisons, and for `in`
-subqueries, among others.
+has no type is refused. The translation from SQL gives such plans for NULL
+handling; Q*cert's rewrites before the check, proved without types, give
+most of them a type. With the Q*cert that has those rewrites, plans that
+are still refused are those of a unary minus, and of a row `in` or `not in`
+over columns of different types.
 On the command line:
 
 * `-optim-checked` says on stderr, for each query, whether the type check
