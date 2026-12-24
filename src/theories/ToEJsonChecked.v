@@ -1,15 +1,14 @@
 (** * Compilation through Q*cert's optimizer, behind a type check
 
-TEMPORARY SCAFFOLD. Three results of Q*cert that this file needs are not merged
-yet. They are hypotheses of the section below, about abstract functions where
-the function does not exist yet either: the theorem is an implication, and
-nothing is assumed outside the section. Once Q*cert has them, the variables and
-hypotheses become its definitions and lemmas, and the section goes away.
-
 [sql_query_to_imp_checked] optimizes a plan only when a checker accepts, with
 the types that the caller proposes, the plan normalized by rewrites that are
 proved without types. Otherwise it gives the output of
-[sql_query_to_imp false]. *)
+[sql_query_to_imp false].
+
+It rests on three results of Q*cert: [nraenv_untyped_optim_top_default], a phase
+of the NRAEnv optimizer proved without types; [nraenv_check_top_raw], a checker
+of type annotations; and [compile_nraenv_to_imp_ejson_optim_typed_correct], by
+which the optimizing path preserves the result of a typed plan. *)
 
 Require Import List String Bool Permutation.
 
@@ -17,10 +16,14 @@ Require Import Qcert.Utils.Utils.
 Require Import Qcert.Data.DataSystem.
 Require Import Qcert.NRAEnv.NRAEnvRuntime.
 Require Import Qcert.NRAEnv.Typing.TNRAEnv.
+Require Import Qcert.NRAEnv.Typing.TNRAEnvCheck.
+Require Import Qcert.NRAEnv.Optim.NRAEnvUntypedOptimizer.
 Require Import Qcert.Imp.ImpRuntime.
 Require Import Qcert.Driver.CompLang.
 Require Import Qcert.Driver.CompDriver.
 Require Import Qcert.Driver.CompCorrectness.
+Require Import Qcert.Driver.CompTypedCorrectness.
+Require Import Qcert.Compiler.Enhanced.EnhancedRuntime.
 Require Import Qcert.Compiler.Enhanced.EnhancedModel.
 Require Import Qcert.Compiler.Enhanced.EnhancedCompiler.
 
@@ -62,45 +65,38 @@ Proof.
   intros H; subst; trivial.
 Qed.
 
+(** ** The three results of Q*cert, at dbcert's configuration *)
+
+(** The logger is the one that the enhanced compiler gives to the typed
+optimizer of NRAEnv. *)
+Definition untyped_optim : nraenv -> nraenv :=
+  @nraenv_untyped_optim_top_default enhanced_foreign_runtime foreign_nraenv_optimizer_logger.
+
+Lemma untyped_optim_correct (p:nraenv) : nraenv_eq p (untyped_optim p).
+Proof.
+  apply nraenv_untyped_optim_top_default_correctness.
+Qed.
+
+Lemma optim_path_correct (q:nraenv) (q':imp_ejson) (τc:tbindings) (τout:rtype) :
+  nraenv_type (m:=enhanced_basic_model) τc q (Rec Closed nil eq_refl) Unit τout ->
+  nraenv2imp_opt (Q_nraenv q) = Q_imp_ejson q' ->
+  forall c : bindings,
+    bindings_type (rec_sort c) τc ->
+    nraenv_eval_top brand_relation_brands q c
+    = imp_ejson_eval_top brand_relation_brands c q'.
+Proof.
+  intros Ht Hq.
+  exact (compile_nraenv_to_imp_ejson_optim_typed_correct config q q' τc τout Ht Hq).
+Qed.
+
+(** The annotation holds the types inside the plan and the type of its
+result. The types of the constants are not part of it: they come from the
+schema and the relations of the query. *)
+Definition annotation : Set := (@tann enhanced_foreign_type * rtype₀)%type.
+
 Section ToEJsonChecked.
 
   Variable basesort : relname -> Fset.set FAN.
-
-  (** ** What Q*cert will provide *)
-
-  (** (N) The phase of the NRAEnv optimizer that is proved without types,
-  [nraenv_untyped_optim_top] at dbcert's configuration. *)
-  Variable untyped_optim : nraenv -> nraenv.
-  Hypothesis untyped_optim_correct :
-    forall p : nraenv, nraenv_eq p (untyped_optim p).
-
-  (** (C) The checker of type annotations, [nraenv_check_top_raw] of
-  [TNRAEnvCheck], with its soundness as it is stated there. *)
-  Variable tann : Set.
-  Variable check :
-    list (string*rtype₀) -> tann -> nraenv -> rtype₀ -> rtype₀ -> rtype₀ -> bool.
-  Hypothesis check_sound :
-    forall (τc₀:list (string*rtype₀)) (a:tann) (e:nraenv) (τenv τin τout:rtype₀),
-      check τc₀ a e τenv τin τout = true ->
-      exists τc : tbindings,
-        map (fun p => (fst p, proj1_sig (snd p))) τc = τc₀ /\
-        exists (pfenv:wf_rtype₀ τenv = true)
-               (pfin:wf_rtype₀ τin = true)
-               (pfout:wf_rtype₀ τout = true),
-          nraenv_type (m:=enhanced_basic_model) τc e
-                      (exist _ τenv pfenv) (exist _ τin pfin) (exist _ τout pfout).
-
-  (** (T) The optimizing path preserves the result of a typed plan. The
-  configuration is dbcert's; the brand hierarchy is the one of the model. *)
-  Hypothesis optim_path_correct :
-    forall (q:nraenv) (q':imp_ejson) (τc:tbindings) (τout:rtype),
-      nraenv_type (m:=enhanced_basic_model) τc q
-                  (Rec Closed nil eq_refl) Unit τout ->
-      nraenv2imp_opt (Q_nraenv q) = Q_imp_ejson q' ->
-      forall c : bindings,
-        bindings_type (rec_sort c) τc ->
-        nraenv_eval_top brand_relation_brands q c
-        = imp_ejson_eval_top brand_relation_brands c q'.
 
   (** ** The compile function *)
 
@@ -116,13 +112,9 @@ Section ToEJsonChecked.
   Notation well_formed_q := (well_formed_q (T:=TNull) basesort nil).
   Notation more_well_formed_q := (@more_well_formed_q _ ORN tnull_frt tnull_TD (tnull_IN basesort) nil).
 
-  (** The annotation holds the types inside the plan and the type of its
-  result. The types of the constants are not part of it: they come from the
-  schema and the relations of the query. *)
-  Definition annotation : Set := (tann * rtype₀)%type.
-
   Definition checked_plan (ann:annotation) (rels:list relname) (qnorm:nraenv) : bool :=
-    check (schema_types₀ basesort rels) (fst ann) qnorm (Rec₀ Closed nil) Unit₀ (snd ann).
+    nraenv_check_top_raw (m:=enhanced_basic_model) (schema_types₀ basesort rels) (fst ann) qnorm
+                         (Rec₀ Closed nil) Unit₀ (snd ann).
 
   Definition sql_query_to_imp_checked (ann:annotation) qsql :=
     if weak_well_formed_q qsql then
@@ -173,7 +165,7 @@ Section ToEJsonChecked.
       = imp_ejson_eval_top brand_relation_brands (instance_to_bindings i) qimp.
   Proof.
     intros Hcheck Hopt i Hs Ht Hc.
-    destruct (check_sound _ _ _ _ _ _ Hcheck)
+    destruct (nraenv_check_top_raw_sound _ _ _ _ _ _ Hcheck)
       as [τc [Hτc [pfenv [pfin [pfout Htyp]]]]].
     apply schema_types_unique in Hτc; subst τc.
     apply (nraenv_type_schema_weaken basesort _ (map fst i)) in Htyp;

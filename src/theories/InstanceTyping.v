@@ -119,8 +119,12 @@ Section ColumnTypes.
     apply (Fset.elements_spec3 _ s).
   Qed.
 
+  (** [rec_sort] does nothing here ([relation_columns_sorted]), but it matters
+  in the extracted code, where [attribute_to_string] is realized without the
+  prefix that stands for the type of the attribute: the columns are then in
+  the order of their types first, and a record type must be sorted by name. *)
   Definition relation_type₀ (s:Fset.set FAN) : rtype₀ :=
-    Coll₀ (Rec₀ Closed (relation_columns column_type₀ s)).
+    Coll₀ (Rec₀ Closed (rec_sort (relation_columns column_type₀ s))).
 
   Definition relation_type (s:Fset.set FAN) : rtype :=
     Coll (Rec Closed (relation_columns column_type s)
@@ -128,7 +132,8 @@ Section ColumnTypes.
 
   Lemma relation_type_proj s : proj1_sig (relation_type s) = relation_type₀ s.
   Proof.
-    unfold relation_type, relation_type₀; simpl.
+    unfold relation_type, relation_type₀.
+    rewrite (rec_sorted_id _ (relation_columns_sorted column_type₀ s)); simpl.
     do 2 f_equal.
     unfold relation_columns; rewrite map_map; simpl.
     apply map_ext; intros a; f_equal; apply column_type_proj.
