@@ -139,6 +139,82 @@ Section ToEJsonChecked.
       Not_weak_well_formed_sqlcoq
   .
 
+  Definition sql_query_to_js_checked (ann:annotation) qsql :=
+    match sql_query_to_imp_checked ann qsql with
+    | SuccessUpToImp q =>
+      match imp2JS q with
+      | Q_javascript s => Success s
+      | _ => Compilation_nra_js_failed
+      end
+    | error => error
+    end.
+
+  (** ** The input of the type check, and its decision *)
+
+  (** The plan that is checked and the types of its constants: what a producer
+  of annotations needs. [None] when the query is refused before the check. *)
+  Definition sql_query_to_check_input qsql : option (nraenv * list (string*rtype₀)) :=
+    if weak_well_formed_q qsql then
+      let qalg := query_optim (sql_query_to_alg qsql) in
+      if is_translatable_q qalg && well_formed_q qalg && more_well_formed_q qalg
+      then Some (untyped_optim (query_to_nraenv_top qalg),
+                 schema_types₀ basesort (query_relations qalg))
+      else None
+    else None.
+
+  (** Whether [sql_query_to_imp_checked] optimizes the query. *)
+  Definition sql_query_accepted (ann:annotation) qsql : bool :=
+    match sql_query_to_check_input qsql with
+    | Some (qnorm, τc₀) =>
+      nraenv_check_top_raw (m:=enhanced_basic_model) τc₀ (fst ann) qnorm
+                           (Rec₀ Closed nil) Unit₀ (snd ann)
+    | None => false
+    end.
+
+  (** The decision says which of the two outputs is given. *)
+  Lemma sql_query_to_imp_checked_accepted ann qsql :
+    sql_query_accepted ann qsql = true ->
+    exists qnorm τc₀,
+      sql_query_to_check_input qsql = Some (qnorm, τc₀) /\
+      sql_query_to_imp_checked ann qsql
+      = SuccessUpToImp (nraenv2imp_opt (Q_nraenv qnorm)).
+  Proof.
+    unfold sql_query_accepted, sql_query_to_check_input, sql_query_to_imp_checked, checked_plan.
+    cbv zeta.
+    destruct (weak_well_formed_q qsql); [ | discriminate].
+    set (qalg := query_optim (sql_query_to_alg qsql)).
+    destruct (is_translatable_q qalg); [ | discriminate].
+    destruct (well_formed_q qalg); [ | discriminate].
+    destruct (more_well_formed_q qalg); [ | discriminate].
+    cbn [andb].
+    intros H; rewrite H.
+    eexists; eexists; split; reflexivity.
+  Qed.
+
+  Lemma sql_query_to_imp_checked_refused ann qsql :
+    sql_query_accepted ann qsql = false ->
+    sql_query_to_imp_checked ann qsql = sql_query_to_imp basesort false qsql.
+  Proof.
+    unfold sql_query_accepted, sql_query_to_check_input, sql_query_to_imp_checked,
+      sql_query_to_imp, checked_plan.
+    cbv zeta.
+    destruct (weak_well_formed_q qsql); [ | reflexivity].
+    set (qalg := query_optim (sql_query_to_alg qsql)).
+    destruct (is_translatable_q qalg); [ | reflexivity].
+    destruct (well_formed_q qalg); [ | reflexivity].
+    destruct (more_well_formed_q qalg); [ | reflexivity].
+    cbn [andb].
+    intros H; rewrite H; reflexivity.
+  Qed.
+
+  Corollary sql_query_to_js_checked_refused ann qsql :
+    sql_query_accepted ann qsql = false ->
+    sql_query_to_js_checked ann qsql = sql_query_to_js basesort false qsql.
+  Proof.
+    intros H; unfold sql_query_to_js_checked, sql_query_to_js.
+    rewrite (sql_query_to_imp_checked_refused _ _ H); reflexivity.
+  Qed.
+
   Notation eval_sql_query_top i :=
     (eval_sql_query (T:=TNull) basesort
        (fun r => match Oset.find ORN r i with

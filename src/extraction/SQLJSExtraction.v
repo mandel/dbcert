@@ -67,7 +67,7 @@ Extract Constant DesignerRule.designer_rule_to_camp_rule => "(fun fruntime x -> 
 (* Our modules *)
 
 From SQLFS Require Values.
-Require ToEJson.
+Require ToEJson ToEJsonChecked.
 
 (* Q*cert's WebAssembly back end.  Q*cert realizes these with hand-written
    code in Qcert_lib that works on Qcert_lib's own extracted types, which are
@@ -93,4 +93,6 @@ fun a ->
 (* Flocq floats are exported as OCaml floats *)
 Extract Constant OrderedSet.float_compare => "fun f1 f2 -> let c = Float.compare f1 f2 in if c = 0 then Eq else if c < 0 then Lt else Gt".
 
-Extraction "extraction/sql_query_to_js.ml" ToEJson.sql_query_to_js ToEJson.sql_query_to_nra.
+Extraction "extraction/sql_query_to_js.ml" ToEJson.sql_query_to_js ToEJson.sql_query_to_nra
+  ToEJsonChecked.sql_query_to_js_checked ToEJsonChecked.sql_query_accepted
+  ToEJsonChecked.sql_query_to_check_input.
