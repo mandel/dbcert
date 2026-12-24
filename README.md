@@ -437,8 +437,30 @@ contain no `Admitted` and no `admit`.
   the command line's `-optim` flag. The library and `dbcert.js` never
   set it.
 
-**Its axioms.** `make -C src assumptions` prints what the theorem rests
-on (`Print Assumptions`): 105 names. 93 are parameters, types and
+**With the optimizers.** Q*cert's optimizers are proved for plans that have
+a type. `sql_query_to_imp_checked_is_sound`, in
+`src/theories/ToEJsonChecked.v`, has the same conclusion for
+`sql_query_to_imp_checked`, which runs them only on a plan that a verified
+type checker accepts, and compiles without optimization otherwise. The
+checker reads type annotations, produced by `src/extraction/annot.ml`,
+which is unverified and need not be trusted: the theorem holds for every
+annotation. It infers the types of the plan by unification. A plan that
+has no type is refused. The translation from SQL gives such plans for NULL
+handling; Q*cert's rewrites before the check, proved without types, give
+most of them a type. With the Q*cert that has those rewrites, plans that
+are still refused are those of a unary minus, and of a row `in` or `not in`
+over columns of different types.
+On the command line:
+
+* `-optim-checked` says on stderr, for each query, whether the type check
+  accepted it;
+* `-optim-strict` makes a refused query an error, with exit status 2;
+* `-check-input`, with either, prints the plan checked and the types of its
+  tables;
+* `-explain-check`, with either, says on stderr why a query is refused.
+
+**Their axioms.** `make -C src assumptions` prints what each theorem rests
+on (`Print Assumptions`): the same 105 names for both. 93 are parameters, types and
 functions the proofs treat as opaque: Rocq's primitive floats and
 integers, and Q*cert's float functions, SQL dates, URI encoding,
 optimizer logging and WebAssembly, which extraction realizes in OCaml

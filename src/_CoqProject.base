@@ -1,4 +1,6 @@
 -R . DBCert
 
 theories/ToEJson.v
+theories/InstanceTyping.v
+theories/ToEJsonChecked.v
 extraction/SQLJSExtraction.v

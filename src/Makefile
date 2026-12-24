@@ -21,7 +21,7 @@ proofextr: Makefile.coq
 PROGRAM=dbcert
 
 MLIFILES=extraction/sql_query_to_js.mli extraction/dbcert_lib.mli
-MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/sql_prepare.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
+MLFILES=extraction/sql_query_to_js.ml extraction/sql_compiler.ml extraction/annot.ml extraction/sql_check.ml extraction/sql_explain.ml extraction/sql_prepare.ml extraction/js_runtime.ml extraction/dbcert_lib.ml extraction/dbcert.ml
 
 CMI=$(MLIFILES:%.mli=%.cmi)
 CMX=$(MLFILES:%.ml=%.cmx)
@@ -104,6 +104,8 @@ $(TESTPROGRAM): $(CMI) $(CMO) $(LIBCMX) tests/$(TESTPROGRAM).ml
 test: test-runtime $(PROGRAM) $(TESTPROGRAM)
 	./$(TESTPROGRAM)
 	./tests/run-golden.sh
+	./tests/test_optim_checked.sh
+	./tests/test_optim_decisions.sh
 
 # The JavaScript runtime on its own: needs Node.js only, not the compiler.
 test-runtime:
@@ -174,11 +176,14 @@ test-browser: dbcert.js lib/index.mjs
 test-package: dbcert.js lib/index.mjs
 	node tests/test_package.mjs $(TSC)
 
-# What the soundness theorem rests on: Rocq's Print Assumptions, after
-# make.  The README explains the list.
+# What the soundness theorems rest on, without the optimizers and with
+# them: Rocq's Print Assumptions, after make.  The README explains the
+# list, the same for both.  The load path is the one of the build.
 assumptions: proofextr
-	printf '%s\n' 'From DBCert Require Import theories.ToEJson.' \
-	  'Print Assumptions sql_query_to_imp_no_opt_is_sound.' | rocq repl -q -R . DBCert
+	printf '%s\n' 'From DBCert Require Import theories.ToEJson theories.ToEJsonChecked.' \
+	  'Print Assumptions sql_query_to_imp_no_opt_is_sound.' \
+	  'Print Assumptions sql_query_to_imp_checked_is_sound.' \
+	  | rocq repl -q $$(grep '^-[QR] ' _CoqProject)
 
 # The library, src/lib/index.mts, in TypeScript (DECISIONS D43).  It
 # needs dbcert.js at run time, not to build.
