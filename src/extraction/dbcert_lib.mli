@@ -56,6 +56,8 @@ type error =
       (** {!compile_sql} was given SQL text containing no query *)
   | Multiple_queries of int
       (** {!compile_sql} was given SQL text containing several queries *)
+  | Type_check_refused
+      (** the type check refused the optimization, in {!Strict} mode *)
   | Not_weak_well_formed_sqlcoq of string
   | Not_translatable_sqlalg of { explanation : string; sqlalg : string }
   | Not_well_formed_sqlalg of { explanation : string; sqlalg : string }
@@ -77,6 +79,18 @@ type debug =
   { sqlalg : string            (** the SQLAlg query *)
   ; nraenv : string            (** its translation to NRAe *)
   ; nraenv_optimized : string  (** the optimised NRAe query *)
+  }
+
+(** What to do with a query whose optimization the type check refuses:
+    compile it without optimization, or give {!Type_check_refused}. *)
+type check_mode = Fallback | Strict
+
+(** The type check of a query's plan. *)
+type type_check =
+  { accepted : bool  (** whether the query is optimized *)
+  ; plan : string    (** the plan checked, in NRAe *)
+  ; constant_types : (string * string) list
+      (** the type of each table of the query *)
   }
 
 (** The type of a column. *)
@@ -103,6 +117,9 @@ type column =
 type query_result =
   { sqlcoq : string                        (** the SQLCoq query *)
   ; debug : debug option
+  ; type_check : type_check option
+      (** [None] without [check], and for a query refused before the type
+          check *)
   ; columns : column list
       (** the result's columns, in order, as the typing pass computes
           them ([ToCoq.sql_sort]) *)
@@ -124,9 +141,13 @@ type table = { table_name : string; table_columns : (string * column_type) list 
 
     [optim] runs Q*cert's optimisers between NRAe and Imp.  It defaults to
     [false], which is the setting the soundness theorem of [ToEJson.v]
-    covers. *)
+    covers.
+
+    [check] runs the optimisers too, but only on a plan that a verified type
+    checker accepts: [sql_query_to_imp_checked_is_sound], in
+    [ToEJsonChecked.v], covers it.  [optim] is then ignored. *)
 val compile_all :
-  ?optim:bool -> ?debug:bool -> string -> (query_result list, error) result
+  ?optim:bool -> ?check:check_mode -> ?debug:bool -> string -> (query_result list, error) result
 
 (** A query compiled with everything a caller needs to run it. *)
 type compiled =

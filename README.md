@@ -437,6 +437,22 @@ contain no `Admitted` and no `admit`.
   the command line's `-optim` flag. The library and `dbcert.js` never
   set it.
 
+**With the optimizers.** Q*cert's optimizers are proved for plans that have
+a type. `sql_query_to_imp_checked_is_sound`, in
+`src/theories/ToEJsonChecked.v`, has the same conclusion for
+`sql_query_to_imp_checked`, which runs them only on a plan that a verified
+type checker accepts, and compiles without optimization otherwise. The
+checker reads type annotations, produced by `src/extraction/annot.ml`,
+which is unverified and need not be trusted: the theorem holds for every
+annotation. That file is a placeholder for now, so every plan is refused.
+On the command line:
+
+* `-optim-checked` says on stderr, for each query, whether the type check
+  accepted it;
+* `-optim-strict` makes a refused query an error, with exit status 2;
+* `-check-input`, with either, prints the plan checked and the types of its
+  tables.
+
 **Its axioms.** `make -C src assumptions` prints what the theorem rests
 on (`Print Assumptions`): 105 names. 93 are parameters, types and
 functions the proofs treat as opaque: Rocq's primitive floats and

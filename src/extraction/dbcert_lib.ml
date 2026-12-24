@@ -22,6 +22,7 @@ type error =
   | Invalid_statement of string
   | No_query
   | Multiple_queries of int
+  | Type_check_refused
   | Not_weak_well_formed_sqlcoq of string
   | Not_translatable_sqlalg of { explanation : string; sqlalg : string }
   | Not_well_formed_sqlalg of { explanation : string; sqlalg : string }
@@ -43,6 +44,9 @@ let string_of_error = function
   | No_query -> "No query to compile: the text holds none."
   | Multiple_queries n ->
       "Expected a single query, found " ^ (string_of_int n)
+  | Type_check_refused ->
+      "The type check refused the optimization of this query, which was not \
+       compiled."
   | Not_weak_well_formed_sqlcoq explanation
   | Not_translatable_sqlalg { explanation; _ }
   | Not_well_formed_sqlalg { explanation; _ }
@@ -59,6 +63,14 @@ type debug =
   ; nraenv_optimized : string
   }
 
+type check_mode = Fallback | Strict
+
+type type_check =
+  { accepted : bool
+  ; plan : string
+  ; constant_types : (string * string) list
+  }
+
 type column_type = Int | Text | Bool | Float
 
 type column = { key : string; name : string; column_type : column_type }
@@ -66,6 +78,7 @@ type column = { key : string; name : string; column_type : column_type }
 type query_result =
   { sqlcoq : string
   ; debug : debug option
+  ; type_check : type_check option
   ; columns : column list
   ; javascript : (string, error) result
   }
@@ -133,7 +146,7 @@ let declared : table list ref = ref []
 
 let declared_names () = List.rev_map (fun d -> d.table_name) !declared
 
-let compile_query_unguarded ~optim ~debug qselect =
+let compile_query_unguarded ~optim ~check ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
@@ -159,6 +172,37 @@ let compile_query_unguarded ~optim ~debug qselect =
                ; nraenv_optimized = string_of_nra qNRAopt }
       | None -> None
   in
+  (* The annotation is untrusted: the extracted functions check it. *)
+  let checked =
+    match check with
+    | None -> None
+    | Some mode ->
+        match Sql_query_to_js.sql_query_to_check_input schemaJS qSQLCoqJS with
+        | None -> None
+        | Some (plan, types) ->
+            (* A producer that fails only costs the optimization. *)
+            let annotation =
+              match Annot.produce plan types with
+              | Some a -> a
+              | None | exception _ -> Annot.none
+            in
+            let accepted =
+              Sql_query_to_js.sql_query_accepted schemaJS annotation qSQLCoqJS in
+            Some (mode, annotation,
+                  { accepted
+                  ; plan = string_of_nra plan
+                  ; constant_types =
+                      List.map (fun (r, t) -> (r, string_of_rtype t)) types })
+  in
+  let result () =
+    match checked with
+    | None ->
+        (* With [check], the query is refused before the type check, by a
+           test that does not depend on [optim]. *)
+        Sql_query_to_js.sql_query_to_js schemaJS (optim && check = None) qSQLCoqJS
+    | Some (_, annotation, _) ->
+        Sql_query_to_js.sql_query_to_js_checked schemaJS annotation qSQLCoqJS
+  in
   let explain check =
     Sql_explain.verified schema_tables (declared_names ()) qselect check ~sqlcoq
   in
@@ -166,7 +210,10 @@ let compile_query_unguarded ~optim ~debug qselect =
     match Sql_check.check schema qSQLCoq with
     | Error msg -> Error (Unsupported_construct msg)
     | Ok () ->
-    match Sql_query_to_js.sql_query_to_js schemaJS optim qSQLCoqJS with
+    match checked with
+    | Some (Strict, _, { accepted = false; _ }) -> Error Type_check_refused
+    | _ ->
+    match result () with
     | Sql_query_to_js.Success q -> Ok q
     | Sql_query_to_js.SuccessUpToImp _ -> Error Compilation_imp_js_failed
     | Sql_query_to_js.Not_weak_well_formed_sqlcoq ->
@@ -186,17 +233,18 @@ let compile_query_unguarded ~optim ~debug qselect =
     | Sql_query_to_js.Compilation_nra_js_failed ->
         Error Compilation_nra_js_failed
   in
-  Ok { sqlcoq; debug; columns; javascript }
+  let type_check = Option.map (fun (_, _, c) -> c) checked in
+  Ok { sqlcoq; debug; type_check; columns; javascript }
 
 (* The typing pass reports some queries it cannot type with [Failure],
    and others with whatever [List.assoc] or [List.map2] raised; the
    marshalling's [failwith]s guard invariants the parser ensures. *)
-let compile_query ~optim ~debug qselect =
+let compile_query ~optim ~check ~debug qselect =
   let explain msg =
     Error (Unsupported_query
              (Sql_explain.front_end schema_tables (declared_names ()) qselect msg))
   in
-  try compile_query_unguarded ~optim ~debug qselect with
+  try compile_query_unguarded ~optim ~check ~debug qselect with
   | Failure msg -> explain (Some msg)
   | Not_found | Invalid_argument _ -> explain None
 
@@ -285,7 +333,7 @@ let unbound_parameter text (p : Sql_prepare.placeholder) =
         parameters; the JavaScript library binds them."
        (Sql_explain.at text p.offset))
 
-let compile_all ?(optim = false) ?(debug = false) sql =
+let compile_all ?(optim = false) ?check ?(debug = false) sql =
   reset_schema ();
   declared := [];
   let acc = ref [] in
@@ -301,7 +349,7 @@ let compile_all ?(optim = false) ?(debug = false) sql =
         (match Sql_prepare.placeholders line with
          | p :: _ -> Error (unbound_parameter sql p)
          | [] ->
-             match compile_query ~optim ~debug qselect with
+             match compile_query ~optim ~check ~debug qselect with
              | Ok q -> acc := q :: !acc; Ok ()
              | Error e -> Error e)
     | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
@@ -489,7 +537,7 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
   let describe o = "parameter " ^ string_of_int (number o + 1) in
   let compile_bound q =
     declared := !tables;
-    match compile_query ~optim:false ~debug:false q with
+    match compile_query ~optim:false ~check:None ~debug:false q with
     | Error e -> raise (Invalid e)
     | Ok r ->
         (match r.javascript with

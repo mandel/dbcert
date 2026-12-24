@@ -22,6 +22,11 @@ let link = ref false
 let esm = ref false
 let verbose = ref false
 let optim = ref false
+let check = ref None
+let check_input = ref false
+
+(* Whether -optim-strict refused a query. *)
+let refused = ref false
 
 let usage =
   "DBCert - SQL to JavaScript compiler\n"^
@@ -37,6 +42,14 @@ let args_list =
        "Link the JavaScript runtime and write an ES module (.mjs)");
       ("-optim", Arg.Unit (fun () -> optim := true),
        "With optimizations");
+      ("-optim-checked", Arg.Unit (fun () -> check := Some Dbcert_lib.Fallback),
+       " With optimizations if the verified type check accepts the query, \
+        without otherwise (overrides -optim)");
+      ("-optim-strict", Arg.Unit (fun () -> check := Some Dbcert_lib.Strict),
+       " As -optim-checked, but a query that the type check refuses is an error");
+      ("-check-input", Arg.Unit (fun () -> check_input := true),
+       " With -optim-checked or -optim-strict: print the plan checked and the \
+        types of its tables");
       ("-verbose", Arg.Unit (fun () -> verbose := true),
        "Verbose output");
     ]
@@ -61,7 +74,20 @@ let output_file fileSQL index =
   let postfix = if index > 0 then "_" ^ (string_of_int index) else "" in
   base ^ postfix ^ (if !esm then ".mjs" else ".js")
 
+(* On stderr, so that stdout is the same as without the option. *)
+let report_check fileSQL index (c : Dbcert_lib.type_check) =
+  let decision =
+    if c.Dbcert_lib.accepted then "accepted, optimized"
+    else if !check = Some Dbcert_lib.Strict then begin
+      refused := true;
+      "refused, not compiled"
+    end
+    else "refused, compiled without optimization"
+  in
+  Printf.eprintf "%s, query %d: type check: %s\n%!" fileSQL (index + 1) decision
+
 let emit fileSQL index (q : Dbcert_lib.query_result) =
+  Option.iter (report_check fileSQL index) q.Dbcert_lib.type_check;
   Printf.printf "%s" dash72;
   Printf.printf "SQLCoq query: %s\n\n" q.Dbcert_lib.sqlcoq;
   begin match q.Dbcert_lib.debug with
@@ -71,6 +97,15 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
       Printf.printf "The optimized NRAe query is: %s\n\n"
         d.Dbcert_lib.nraenv_optimized
   | None -> if !verbose then Printf.printf "Compilation to NRAe failed\n"
+  end;
+  begin match q.Dbcert_lib.type_check with
+  | Some c when !check_input ->
+      Printf.printf "The plan checked is: %s\n\n" c.Dbcert_lib.plan;
+      List.iter
+        (fun (r, t) -> Printf.printf "The type of table %s is: %s\n" r t)
+        c.Dbcert_lib.constant_types;
+      Printf.printf "\n"
+  | _ -> ()
   end;
   begin match q.Dbcert_lib.javascript with
   | Ok js ->
@@ -102,11 +137,12 @@ let _ =
     Printf.printf "Argument required: file with create and select queries\n"
   else
     let fileSQL = List.nth !input_files 0 in
-    match Dbcert_lib.compile_all ~optim:!optim ~debug:!verbose
+    match Dbcert_lib.compile_all ~optim:!optim ?check:!check ~debug:!verbose
             (read_file fileSQL) with
     | Ok queries ->
         List.iteri (emit fileSQL) queries;
-        Printf.printf "Compilation to JavaScript finished\n"
+        Printf.printf "Compilation to JavaScript finished\n";
+        if !refused then exit 2
     | Error e ->
         (* The whole file is refused: say why on stderr and exit non-zero,
            as the uncaught exception this replaces did, minus its
