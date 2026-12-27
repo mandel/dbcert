@@ -1,5 +1,6 @@
 -R . DBCert
 
+theories/JoinOrder.v
 theories/ToEJson.v
 theories/InstanceTyping.v
 theories/ToEJsonChecked.v
