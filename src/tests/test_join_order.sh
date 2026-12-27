@@ -8,6 +8,8 @@
 # join order pass moves t before s.
 # first.sql: a FROM list whose first table r has no filter, while t has one:
 # the pass starts with t.
+# sizes.sql: the query of join.sql on tables that declare keys, compiled with
+# -table-sizes: the order comes from the cost model.
 # The rows must be those of the same mode without the option, up to their order.
 #
 # The files are written to a new temporary directory, which is left there.
@@ -36,6 +38,13 @@ printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int, y int);" \
     "select a, x from r, t where k = x and y = 7;" \
     > "$work/first.sql"
+printf '%s\n' "create table r (a int, k int);" \
+    "create table s (b int primary key, c int);" \
+    "create table t (x int primary key, y int, foreign key (y) references s (b));" \
+    "select a, c from r, s, t where k = x and y = b;" \
+    > "$work/sizes.sql"
+printf '%s\n' "# rows of each table" "r 3" "s 2" "" "t 3" > "$work/sizes.txt"
+printf '%s\n' "r three" > "$work/bad-sizes.txt"
 cat > "$work/db.json" <<'EOF'
 { "r": [ { "a": { "$nat": 1 }, "k": { "$nat": 10 } },
          { "a": { "$nat": 2 }, "k": { "$nat": 20 } },
@@ -80,6 +89,34 @@ for case in join:5 first:3; do
     done
 done
 
+sql=sizes.sql
+for mode in optim optim-checked; do
+    run "sizes-$mode" "-$mode";                                 plain=$?
+    run "sizes-$mode-model" "-$mode" -join-order \
+        -table-sizes "$work/sizes.txt";                         model=$?
+    check "sizes -$mode: exit status 0" [ $plain -eq 0 ]
+    check "sizes -$mode -join-order -table-sizes: exit status 0" [ $model -eq 0 ]
+    check "sizes -$mode: the query runs" rows "sizes-$mode"
+    check "sizes -$mode -join-order -table-sizes: the query runs" \
+        rows "sizes-$mode-model"
+    check "sizes -$mode: 5 rows" [ "$(wc -l < "$work/sizes-$mode/rows")" -eq 5 ]
+    check "sizes -$mode -join-order -table-sizes: the same rows" \
+        cmp "$work/sizes-$mode/rows" "$work/sizes-$mode-model/rows"
+    check "sizes -$mode -join-order -table-sizes: another JavaScript" \
+        sh -c '! cmp -s "$1" "$2"' sh \
+        "$work/sizes-$mode/q.js" "$work/sizes-$mode-model/q.js"
+done
+
+run sizes-alone -optim -table-sizes "$work/sizes.txt"; alone=$?
+check "-table-sizes without -join-order: exit status 2" [ $alone -eq 2 ]
+check "-table-sizes without -join-order: said on stderr" \
+    grep -q "table-sizes needs" "$work/sizes-alone/err"
+run sizes-bad -optim -join-order -table-sizes "$work/bad-sizes.txt"; bad=$?
+check "-table-sizes with a line that has no number: exit status 2" [ $bad -eq 2 ]
+check "-table-sizes with a line that has no number: no JavaScript" \
+    [ ! -e "$work/sizes-bad/q.js" ]
+
+sql=join.sql
 run alone -join-order; alone=$?
 check "-join-order alone: exit status 2" [ $alone -eq 2 ]
 check "-join-order alone: said on stderr" grep -q "join-order needs" "$work/alone/err"

@@ -8,7 +8,14 @@
     filter when the first one has none and no filter is on its side
     ([first_table]).  A natural join is commutative and associative on bags, so
     any order is sound: the choice of the order (and of the predicates
-    [is_link] that count as a link) only matters for speed. *)
+    [is_link] that count as a link) only matters for speed.
+
+    For the same reason the order can come from outside the pass: [plan]
+    proposes, for a WHERE clause and the tables of its FROM list, the positions
+    of the tables in the order wanted (JoinPlan.v computes one from the sizes
+    and the keys of the tables).  The proposal is used when it is a permutation
+    of the positions ([positions_ok]), and the rules above apply otherwise, so
+    that nothing has to be proved about how it is computed. *)
 
 Set Implicit Arguments.
 From Stdlib Require Import Bool List Arith NArith Psatz Permutation.
@@ -61,6 +68,12 @@ Hypothesis contains_nulls_eq : forall t1 t2, t1 =t= t2 -> contains_nulls t1 = co
 (** Which predicates count as a link between two tables.  Soundness does not
     depend on it. *)
 Variable is_link : Tuple.predicate T -> bool.
+
+(** An order proposed from outside: for a WHERE clause and the tables of its
+    FROM list, the positions of the tables in the order wanted, or [None] to
+    leave the choice to the rules of this file.  Soundness does not depend on
+    it either. *)
+Variable plan : sql_formula -> list query -> option (list nat).
 
 Notation sort := (SqlAlgebra.sort basesort).
 Notation eval_query := (SqlAlgebra.eval_query basesort instance unknown contains_nulls).
@@ -281,15 +294,93 @@ Proof.
   exact (Permutation_trans (order_rest_permutation _ _ _ _) E).
 Qed.
 
-Definition reorder_sigma (f : sql_formula) (q : query) : query :=
-  join_chain (order_joins (formula_links f) (first_table f (join_spine q))).
-
 Lemma reorder_permutation :
   forall f l, Permutation l (order_joins (formula_links f) (first_table f l)).
 Proof.
   intros f l.
   exact (Permutation_trans (first_table_permutation f l) (order_joins_permutation _ _)).
 Qed.
+
+(** * An order proposed from outside *)
+
+Fixpoint nodupb (o : list nat) : bool :=
+  match o with
+  | nil => true
+  | i :: r => negb (existsb (Nat.eqb i) r) && nodupb r
+  end.
+
+(** [o] lists each of the positions [0] to [n - 1] once. *)
+Definition positions_ok (n : nat) (o : list nat) : bool :=
+  Nat.eqb (length o) n && forallb (fun i => Nat.ltb i n) o && nodupb o.
+
+Definition by_positions (l : list query) (o : list nat) : list query :=
+  map (fun i => nth i l (Q_Empty_Tuple _ _)) o.
+
+(** The order of the tables of a FROM list: the one that [plan] proposes when
+    it is a permutation of the positions, the one of the rules otherwise. *)
+Definition reorder (f : sql_formula) (l : list query) : list query :=
+  match plan f l with
+  | Some o =>
+    if positions_ok (length l) o then by_positions l o
+    else order_joins (formula_links f) (first_table f l)
+  | None => order_joins (formula_links f) (first_table f l)
+  end.
+
+Lemma nodupb_NoDup : forall o, nodupb o = true -> NoDup o.
+Proof.
+  induction o as [ |i r IH]; simpl; intro H; [constructor| ].
+  apply andb_true_iff in H. destruct H as [H1 H2].
+  constructor; [ |now apply IH].
+  intro Hin. apply negb_true_iff in H1.
+  assert (existsb (Nat.eqb i) r = true) as K.
+  { apply existsb_exists. exists i. split; [exact Hin|apply Nat.eqb_refl]. }
+  congruence.
+Qed.
+
+Lemma map_nth_positions_from :
+  forall (A : Type) (d : A) (l s : list A),
+    map (fun i => nth i (s ++ l) d) (seq (length s) (length l)) = l.
+Proof.
+  intros A d l. induction l as [ |a l IH]; intro s; [reflexivity| ].
+  simpl. rewrite app_nth2 by apply Nat.le_refl. rewrite Nat.sub_diag. simpl. f_equal.
+  specialize (IH (s ++ a :: nil)). rewrite <- app_assoc, length_app in IH. simpl in IH.
+  rewrite Nat.add_1_r in IH. exact IH.
+Qed.
+
+Lemma map_nth_positions :
+  forall (A : Type) (d : A) (l : list A),
+    map (fun i => nth i l d) (seq 0 (length l)) = l.
+Proof. intros A d l. exact (map_nth_positions_from d l nil). Qed.
+
+Lemma by_positions_permutation :
+  forall l o, positions_ok (length l) o = true -> Permutation l (by_positions l o).
+Proof.
+  intros l o H. unfold positions_ok in H.
+  rewrite !andb_true_iff in H. destruct H as [[H1 H2] H3].
+  apply Nat.eqb_eq in H1. rewrite forallb_forall in H2.
+  assert (Permutation o (seq 0 (length l))) as P.
+  { apply NoDup_Permutation_bis.
+    - now apply nodupb_NoDup.
+    - rewrite length_seq, H1. apply Nat.le_refl.
+    - intros i Hi. apply in_seq. split; [apply Nat.le_0_l| ].
+      simpl. apply Nat.ltb_lt. now apply H2. }
+  apply Permutation_trans
+    with (map (fun i => nth i l (Q_Empty_Tuple T relname)) (seq 0 (length l))).
+  - rewrite map_nth_positions. apply Permutation_refl.
+  - unfold by_positions. apply Permutation_map, Permutation_sym. exact P.
+Qed.
+
+Lemma reorder_is_permutation :
+  forall f l, Permutation l (reorder f l).
+Proof.
+  intros f l. unfold reorder.
+  destruct (plan f l) as [o| ]; [ |apply reorder_permutation].
+  destruct (positions_ok (length l) o) eqn:E; [ |apply reorder_permutation].
+  now apply by_positions_permutation.
+Qed.
+
+Definition reorder_sigma (f : sql_formula) (q : query) : query :=
+  join_chain (reorder f (join_spine q)).
 
 (** * The pass *)
 
@@ -582,7 +673,7 @@ Lemma reorder_sigma_is_sound :
 Proof.
   intros env f q. unfold reorder_sigma.
   eapply Febag.equal_trans;
-    [apply eval_join_chain_permutation, reorder_permutation| ].
+    [apply eval_join_chain_permutation, reorder_is_permutation| ].
   rewrite join_chain_spine. apply Febag.equal_refl.
 Qed.
 
@@ -591,7 +682,7 @@ Lemma sort_reorder_sigma :
 Proof.
   intros f q. unfold reorder_sigma.
   rewrite (Fset.equal_eq_1 _ _ _ _
-             (sort_join_chain_permutation (reorder_permutation _ _))).
+             (sort_join_chain_permutation (reorder_is_permutation _ _))).
   rewrite join_chain_spine. apply Fset.equal_refl.
 Qed.
 

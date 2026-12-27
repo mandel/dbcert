@@ -25,6 +25,7 @@ let optim = ref false
 let check = ref None
 let check_input = ref false
 let join_order = ref false
+let table_sizes = ref None
 let explain_check = ref false
 
 (* Whether -optim-strict refused a query. *)
@@ -52,6 +53,10 @@ let args_list =
       ("-join-order", Arg.Unit (fun () -> join_order := true),
        " With -optim, -optim-checked or -optim-strict: order the tables of a \
         FROM list by the equalities and the filters of the WHERE clause");
+      ("-table-sizes", Arg.String (fun s -> table_sizes := Some s),
+       "<file> With -join-order: order the tables with a cost model, from the \
+        number of rows of each table (one line \"table rows\" per table in \
+        <file>) and the keys declared in CREATE TABLE");
       ("-check-input", Arg.Unit (fun () -> check_input := true),
        " With -optim-checked or -optim-strict: print the plan checked and the \
         types of its tables");
@@ -140,8 +145,32 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
   end;
   flush stdout
 
+(* The sizes of the tables: one line "table rows" per table; empty lines and
+   lines that start with # are skipped. *)
+let read_table_sizes file =
+  let line l =
+    let l = String.trim l in
+    if l = "" || l.[0] = '#' then None
+    else
+      match List.filter (fun w -> w <> "") (String.split_on_char ' ' l) with
+      | [table; rows] ->
+          (match int_of_string_opt rows with
+           | Some n when n >= 0 -> Some (String.lowercase_ascii table, n)
+           | _ ->
+               Printf.eprintf "%s: not a number of rows: %s\n" file rows;
+               exit 2)
+      | _ ->
+          Printf.eprintf "%s: expected \"table rows\": %s\n" file l;
+          exit 2
+  in
+  List.filter_map line (String.split_on_char '\n' (read_file file))
+
 let _ =
   Arg.parse args_list (anon_args input_files) usage;
+  if !table_sizes <> None && not !join_order then begin
+    Printf.eprintf "%s: -table-sizes needs -join-order\n" Sys.argv.(0);
+    exit 2
+  end;
   if !join_order && not !optim && !check = None then begin
     Printf.eprintf
       "%s: -join-order needs -optim, -optim-checked or -optim-strict\n"
@@ -152,8 +181,10 @@ let _ =
     Printf.printf "Argument required: file with create and select queries\n"
   else
     let fileSQL = List.nth !input_files 0 in
+    let table_sizes = Option.map read_table_sizes !table_sizes in
     match Dbcert_lib.compile_all ~optim:!optim ?check:!check
-            ~join_order:!join_order ~explain:!explain_check ~debug:!verbose (read_file fileSQL) with
+            ~join_order:!join_order ?table_sizes ~explain:!explain_check
+            ~debug:!verbose (read_file fileSQL) with
     | Ok queries ->
         List.iteri (emit fileSQL) queries;
         Printf.printf "Compilation to JavaScript finished\n";

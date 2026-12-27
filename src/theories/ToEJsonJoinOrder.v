@@ -63,8 +63,14 @@ Section ToEJsonJoinOrder.
   Notation is_complete_instance_q := (@is_complete_instance_q _ ORN _ tnull_TD).
   Notation is_complete_instance_f := (@FormulaToNRAEnv.is_complete_instance_f relname _ tnull_TD).
 
+  (** An order proposed from outside for each FROM list (JoinOrder.v): the
+  theorems of this file hold for any [plan]. *)
+  Variable plan :
+    sql_formula TNull (SqlAlgebra.query TNull relname) ->
+    list (SqlAlgebra.query TNull relname) -> option (list nat).
+
   Notation query_join_order :=
-    (@JoinOrder.query_join_order TNull relname basesort is_eq_predicate).
+    (@JoinOrder.query_join_order TNull relname basesort is_eq_predicate plan).
 
   (** ** The reordered query reads the same relations *)
 
@@ -96,11 +102,11 @@ Section ToEJsonJoinOrder.
     Qed.
 
     Lemma is_complete_reorder_sigma f (q:query_sqlalg) :
-      complete (@reorder_sigma TNull relname basesort is_eq_predicate f q) = complete q.
+      complete (@reorder_sigma TNull relname basesort is_eq_predicate plan f q) = complete q.
     Proof.
       unfold reorder_sigma.
       rewrite is_complete_join_chain.
-      rewrite <- (forallb_permutation _ _ _ (reorder_permutation _ _ _ _)).
+      rewrite <- (forallb_permutation _ _ _ (reorder_is_permutation _ _ _ _ _)).
       rewrite <- is_complete_join_chain.
       now rewrite join_chain_spine.
     Qed.
@@ -130,7 +136,7 @@ Section ToEJsonJoinOrder.
         (forall f,
             (tree_size (tree_of_sql_formula (@tree_of_query TNull relname) f) <= n)%nat ->
             is_complete_instance_f (fun i q => is_complete_instance_q i q) i
-              (@sql_formula_join_order TNull relname basesort is_eq_predicate f)
+              (@sql_formula_join_order TNull relname basesort is_eq_predicate plan f)
             = is_complete_instance_f (fun i q => is_complete_instance_q i q) i f).
     Proof.
       induction n as [ | n IHn]; split.

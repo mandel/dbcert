@@ -147,7 +147,45 @@ let declared : table list ref = ref []
 
 let declared_names () = List.rev_map (fun d -> d.table_name) !declared
 
-let compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselect =
+(* The keys declared by the last call to [compile_all]: for each table, the
+   columns of its primary key, and for each foreign key the table referred
+   to and the columns that refer to it. *)
+let declared_keys : (string * (string list * (string * string list) list)) list ref =
+  ref []
+
+(* The order that [JoinPlan.v] proposes for the tables of a FROM list, from
+   the sizes given and the keys declared.  It is untrusted: the extracted
+   pass uses it only when it is a permutation of the tables. *)
+let join_plan sizes schemaJS =
+  let rows r = List.assoc_opt (string_of_coq_string r) sizes in
+  let key r a =
+    let r = string_of_coq_string r in
+    let name =
+      match (Obj.magic a : Sql_query_to_js.attribute0) with
+      | Sql_query_to_js.Attr_string s | Sql_query_to_js.Attr_Z s
+      | Sql_query_to_js.Attr_bool s | Sql_query_to_js.Attr_float s ->
+          string_of_coq_string s
+    in
+    let prefix = r ^ "." in
+    let n = String.length prefix in
+    if String.length name <= n || String.sub name 0 n <> prefix then None
+    else
+      let column = String.sub name n (String.length name - n) in
+      match List.assoc_opt r !declared_keys with
+      | None -> None
+      | Some (primary, foreign) ->
+          if primary = [column] then Some (coq_string_of_string r)
+          else
+            List.find_map
+              (fun (r', k) ->
+                 if k = [column] then Some (coq_string_of_string r') else None)
+              foreign
+  in
+  Sql_query_to_js.join_plan Sql_query_to_js.tNull Sql_query_to_js.oRN
+    (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key
+
+let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
+    ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
@@ -175,11 +213,16 @@ let compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselec
   in
   (* With [join_order], the functions of [ToEJsonJoinOrder.v], which
      translate the query with its joins reordered. *)
+  let plan =
+    match table_sizes with
+    | Some sizes -> join_plan sizes schemaJS
+    | None -> fun _ _ -> None
+  in
   let check_input, accepts, to_js_checked =
     if join_order then
-      Sql_query_to_js.(sql_query_to_check_input_ordered,
-                       sql_query_accepted_ordered,
-                       sql_query_to_js_checked_ordered)
+      Sql_query_to_js.((fun s -> sql_query_to_check_input_ordered s plan),
+                       (fun s -> sql_query_accepted_ordered s plan),
+                       (fun s -> sql_query_to_js_checked_ordered s plan))
     else
       Sql_query_to_js.(sql_query_to_check_input,
                        sql_query_accepted,
@@ -215,7 +258,7 @@ let compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselec
         (* With [check], the query is refused before the type check, by a
            test that does not depend on [optim]. *)
         if join_order && optim && check = None then
-          Sql_query_to_js.sql_query_to_js_ordered schemaJS qSQLCoqJS
+          Sql_query_to_js.sql_query_to_js_ordered schemaJS plan qSQLCoqJS
         else
           Sql_query_to_js.sql_query_to_js schemaJS (optim && check = None) qSQLCoqJS
     | Some (_, annotation, _) -> to_js_checked schemaJS annotation qSQLCoqJS
@@ -256,13 +299,15 @@ let compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselec
 (* The typing pass reports some queries it cannot type with [Failure],
    and others with whatever [List.assoc] or [List.map2] raised; the
    marshalling's [failwith]s guard invariants the parser ensures. *)
-let compile_query ~optim ~check ~join_order ~explain:why ~debug qselect =
+let compile_query ~optim ~check ~join_order ~table_sizes ~explain:why ~debug
+    qselect =
   let unsupported msg =
     Error (Unsupported_query
              (Sql_explain.front_end schema_tables (declared_names ()) qselect msg))
   in
   try
-    compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselect
+    compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
+      ~debug qselect
   with
   | Failure msg -> unsupported (Some msg)
   | Not_found | Invalid_argument _ -> unsupported None
@@ -352,14 +397,18 @@ let unbound_parameter text (p : Sql_prepare.placeholder) =
         parameters; the JavaScript library binds them."
        (Sql_explain.at text p.offset))
 
-let compile_all ?(optim = false) ?check ?(join_order = false) ?(explain = false)
-    ?(debug = false) sql =
+let compile_all ?(optim = false) ?check ?(join_order = false) ?table_sizes
+    ?(explain = false) ?(debug = false) sql =
   reset_schema ();
   declared := [];
+  declared_keys := [];
   let acc = ref [] in
   let statement = function
-    | Sql_ast.SQL_Create (t, (cols, _)) ->
+    | Sql_ast.SQL_Create (t, (cols, (primary, foreign))) ->
         Hashtbl.add ToCoq.tables t cols;
+        declared_keys :=
+          (t, (primary, List.map (fun (r, (k, _)) -> (r, k)) foreign))
+          :: !declared_keys;
         declared :=
           { table_name = t
           ; table_columns = List.map (fun (c, ty) -> (c, column_type_of_coltype ty)) cols }
@@ -369,7 +418,10 @@ let compile_all ?(optim = false) ?check ?(join_order = false) ?(explain = false)
         (match Sql_prepare.placeholders line with
          | p :: _ -> Error (unbound_parameter sql p)
          | [] ->
-             match compile_query ~optim ~check ~join_order ~explain ~debug qselect with
+             match
+               compile_query ~optim ~check ~join_order ~table_sizes ~explain
+                 ~debug qselect
+             with
              | Ok q -> acc := q :: !acc; Ok ()
              | Error e -> Error e)
     | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
@@ -558,6 +610,7 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
   let compile_bound q =
     declared := !tables;
     match compile_query ~optim:false ~check:None ~join_order:false
+            ~table_sizes:None
             ~explain:false ~debug:false q with
     | Error e -> raise (Invalid e)
     | Ok r ->

@@ -67,7 +67,7 @@ Extract Constant DesignerRule.designer_rule_to_camp_rule => "(fun fruntime x -> 
 (* Our modules *)
 
 From SQLFS Require Values.
-Require ToEJson ToEJsonChecked ToEJsonJoinOrder.
+Require ToEJson ToEJsonChecked ToEJsonJoinOrder JoinPlan.
 
 (* Q*cert's WebAssembly back end.  Q*cert realizes these with hand-written
    code in Qcert_lib that works on Qcert_lib's own extracted types, which are
@@ -99,4 +99,5 @@ Extraction "extraction/sql_query_to_js.ml" ToEJson.sql_query_to_js ToEJson.sql_q
   ToEJsonJoinOrder.sql_query_to_js_ordered
   ToEJsonJoinOrder.sql_query_to_js_checked_ordered
   ToEJsonJoinOrder.sql_query_accepted_ordered
-  ToEJsonJoinOrder.sql_query_to_check_input_ordered.
+  ToEJsonJoinOrder.sql_query_to_check_input_ordered
+  JoinPlan.join_plan.
