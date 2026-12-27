@@ -4,9 +4,11 @@
 #
 # Usage, from the src/ directory:  tests/test_join_order.sh
 #
-# A FROM list that names s before the table t that links it to r: the join
-# order pass moves t before s.  The rows must be those of the same mode without
-# the option, up to their order.
+# join.sql: a FROM list that names s before the table t that links it to r: the
+# join order pass moves t before s.
+# first.sql: a FROM list whose first table r has no filter, while t has one:
+# the pass starts with t.
+# The rows must be those of the same mode without the option, up to their order.
 #
 # The files are written to a new temporary directory, which is left there.
 
@@ -30,6 +32,10 @@ printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int, y int);" \
     "select a, c from r, s, t where k = x and y = b;" \
     > "$work/join.sql"
+printf '%s\n' "create table r (a int, k int);" \
+    "create table t (x int, y int);" \
+    "select a, x from r, t where k = x and y = 7;" \
+    > "$work/first.sql"
 cat > "$work/db.json" <<'EOF'
 { "r": [ { "a": { "$nat": 1 }, "k": { "$nat": 10 } },
          { "a": { "$nat": 2 }, "k": { "$nat": 20 } },
@@ -42,10 +48,11 @@ cat > "$work/db.json" <<'EOF'
 EOF
 
 # The same names in different directories.
-run() { # run <directory> <options...>
+sql=join.sql
+run() { # run <directory> <options...>: compiles $sql
     dir=$1; shift
     mkdir "$work/$dir" || exit 1
-    (cd "$work/$dir" && "$DBCERT" "$@" -link -output q.js ../join.sql > out 2> err)
+    (cd "$work/$dir" && "$DBCERT" "$@" -link -output q.js "../$sql" > out 2> err)
 }
 # The rows, sorted: one per line.
 rows() {
@@ -54,18 +61,23 @@ rows() {
         | sort > "$work/$1/rows"
 }
 
-for mode in optim optim-checked; do
-    run "$mode" "-$mode";                       plain=$?
-    run "$mode-join" "-$mode" -join-order;      joined=$?
-    check "-$mode: exit status 0" [ $plain -eq 0 ]
-    check "-$mode -join-order: exit status 0" [ $joined -eq 0 ]
-    check "-$mode: the query runs" rows "$mode"
-    check "-$mode -join-order: the query runs" rows "$mode-join"
-    check "-$mode: 5 rows" [ "$(wc -l < "$work/$mode/rows")" -eq 5 ]
-    check "-$mode -join-order: the same rows" \
-        cmp "$work/$mode/rows" "$work/$mode-join/rows"
-    check "-$mode -join-order: another JavaScript" \
-        sh -c '! cmp -s "$1" "$2"' sh "$work/$mode/q.js" "$work/$mode-join/q.js"
+for case in join:5 first:3; do
+    name=${case%%:*}; count=${case##*:}; sql=$name.sql
+    for mode in optim optim-checked; do
+        run "$name-$mode" "-$mode";                       plain=$?
+        run "$name-$mode-join" "-$mode" -join-order;      joined=$?
+        check "$name -$mode: exit status 0" [ $plain -eq 0 ]
+        check "$name -$mode -join-order: exit status 0" [ $joined -eq 0 ]
+        check "$name -$mode: the query runs" rows "$name-$mode"
+        check "$name -$mode -join-order: the query runs" rows "$name-$mode-join"
+        check "$name -$mode: $count rows" \
+            [ "$(wc -l < "$work/$name-$mode/rows")" -eq "$count" ]
+        check "$name -$mode -join-order: the same rows" \
+            cmp "$work/$name-$mode/rows" "$work/$name-$mode-join/rows"
+        check "$name -$mode -join-order: another JavaScript" \
+            sh -c '! cmp -s "$1" "$2"' sh \
+            "$work/$name-$mode/q.js" "$work/$name-$mode-join/q.js"
+    done
 done
 
 run alone -join-order; alone=$?

@@ -100,7 +100,7 @@ Section ToEJsonJoinOrder.
     Proof.
       unfold reorder_sigma.
       rewrite is_complete_join_chain.
-      rewrite <- (forallb_permutation _ _ _ (order_joins_permutation _ _ _)).
+      rewrite <- (forallb_permutation _ _ _ (reorder_permutation _ _ _ _)).
       rewrite <- is_complete_join_chain.
       now rewrite join_chain_spine.
     Qed.

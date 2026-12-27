@@ -3,10 +3,12 @@
     [query_optim] leaves a FROM list as a right-nested chain of natural joins in
     the order in which the tables are written.  Under a [Q_Sigma], this pass
     reorders the chain so that each table is, when possible, linked by an
-    equality of the WHERE clause to one of the tables before it.  A natural join
-    is commutative and associative on bags, so any order is sound: the choice of
-    the order (and of the predicates [is_link] that count as a link) only
-    matters for speed. *)
+    equality of the WHERE clause to one of the tables before it.  The chain
+    starts with the first table as written, or with the first table that has a
+    filter when the first one has none and no filter is on its side
+    ([first_table]).  A natural join is commutative and associative on bags, so
+    any order is sound: the choice of the order (and of the predicates
+    [is_link] that count as a link) only matters for speed. *)
 
 Set Implicit Arguments.
 From Stdlib Require Import Bool List Arith NArith Psatz Permutation.
@@ -195,8 +197,99 @@ Proof.
   - apply perm_skip, order_rest_permutation.
 Qed.
 
+(** * The first table *)
+
+(** [order_joins] keeps the first table of the list, and the generated code
+    scans it.  When that table has no filter of its own, [first_table] puts in
+    front the first table that has one, if no filter is reachable from the
+    first table without going through it: the filter then runs before the
+    joins instead of after them.  Like the order of the others, this choice
+    only matters for speed. *)
+
+(** The conjuncts of a WHERE clause. *)
+Fixpoint conjuncts (f : sql_formula) : list sql_formula :=
+  match f with
+  | Sql_Conj And_F f1 f2 => conjuncts f1 ++ conjuncts f2
+  | _ => f :: nil
+  end.
+
+(** A conjunct that is a link between two tables of [l] joins them; every other
+    conjunct is a filter. *)
+Definition joins (l : list query) (f : sql_formula) : bool :=
+  match f with
+  | Sql_Pred _ p (A_Expr (F_Dot a) :: A_Expr (F_Dot b) :: nil) =>
+    is_link p
+    && existsb (fun q => a inS? sort q) l
+    && existsb (fun q => b inS? sort q) l
+    && negb (existsb (fun q => (a inS? sort q) && (b inS? sort q)) l)
+  | _ => false
+  end.
+
+(** The attributes of each filter, with those that its subqueries take from
+    the outside. *)
+Definition filter_attributes (l : list query) (f : sql_formula) : list setA :=
+  map (attributes_sql_f (free_variables_q basesort))
+      (filter (fun c => negb (joins l c)) (conjuncts f)).
+
+(** A filter mentions an attribute of [q]. *)
+Definition filtered (fa : list setA) (q : query) : bool :=
+  existsb (fun s => negb (Fset.is_empty _ (s interS sort q))) fa.
+
+(** The tables of [l] that are linked to [s], directly or through one another. *)
+Fixpoint reach (links : list (attribute * attribute)) (fuel : nat)
+         (s : setA) (l : list query) : list query :=
+  match fuel with
+  | O => nil
+  | S n =>
+    match pick (linked links s) l with
+    | Some (q, r) => q :: reach links n (s unionS sort q) r
+    | None => nil
+    end
+  end.
+
+Definition first_table (f : sql_formula) (l : list query) : list query :=
+  match l with
+  | nil => nil
+  | a :: r =>
+    let links := formula_links f in
+    let fa := filter_attributes l f in
+    if filtered fa a then l
+    else
+      match pick (filtered fa) (order_rest links (length r) (sort a) r) with
+      | None => l
+      | Some (b, r') =>
+        if existsb (filtered fa) (reach links (length r') (sort a) r') then l
+        else b :: a :: r'
+      end
+  end.
+
+Lemma first_table_permutation :
+  forall f l, Permutation l (first_table f l).
+Proof.
+  intros f [ |a r]; unfold first_table; [apply Permutation_refl| ].
+  cbv zeta.
+  destruct (filtered (filter_attributes (a :: r) f) a); [apply Permutation_refl| ].
+  destruct (pick (filtered (filter_attributes (a :: r) f))
+                 (order_rest (formula_links f) (length r) (sort a) r))
+    as [[b r']| ] eqn:E; [ |apply Permutation_refl].
+  destruct (existsb (filtered (filter_attributes (a :: r) f))
+                    (reach (formula_links f) (length r') (sort a) r'));
+    [apply Permutation_refl| ].
+  apply pick_permutation in E.
+  apply Permutation_trans with (a :: b :: r'); [ |apply perm_swap].
+  apply perm_skip.
+  exact (Permutation_trans (order_rest_permutation _ _ _ _) E).
+Qed.
+
 Definition reorder_sigma (f : sql_formula) (q : query) : query :=
-  join_chain (order_joins (formula_links f) (join_spine q)).
+  join_chain (order_joins (formula_links f) (first_table f (join_spine q))).
+
+Lemma reorder_permutation :
+  forall f l, Permutation l (order_joins (formula_links f) (first_table f l)).
+Proof.
+  intros f l.
+  exact (Permutation_trans (first_table_permutation f l) (order_joins_permutation _ _)).
+Qed.
 
 (** * The pass *)
 
@@ -489,7 +582,7 @@ Lemma reorder_sigma_is_sound :
 Proof.
   intros env f q. unfold reorder_sigma.
   eapply Febag.equal_trans;
-    [apply eval_join_chain_permutation, order_joins_permutation| ].
+    [apply eval_join_chain_permutation, reorder_permutation| ].
   rewrite join_chain_spine. apply Febag.equal_refl.
 Qed.
 
@@ -498,7 +591,7 @@ Lemma sort_reorder_sigma :
 Proof.
   intros f q. unfold reorder_sigma.
   rewrite (Fset.equal_eq_1 _ _ _ _
-             (sort_join_chain_permutation (order_joins_permutation _ _))).
+             (sort_join_chain_permutation (reorder_permutation _ _))).
   rewrite join_chain_spine. apply Fset.equal_refl.
 Qed.
 
