@@ -33,10 +33,15 @@
       known; 1/3 for another comparison; 1/2 for a condition with a subquery;
       [and] multiplies, [or] is [x + y - x y], [not] is [1 - x].
     - A table of unknown size has 1000 rows.
-    - The cheapest order is searched among all orders, by dynamic programming
-      on the sets of tables, up to [exhaustive_limit] tables, and one table
-      after the other above.  Between two orders of the same cost, the choice
-      does not depend on the order in which the FROM list was written.
+    - The cheapest order is searched by dynamic programming on the sets of
+      tables, up to [exhaustive_limit] tables, and one table after the other
+      above.  As in the paper, the search only takes next a table that a
+      condition relates to the tables already taken, as long as there is one:
+      a product of two tables comes as late as possible.  Without this rule
+      the search starts with the product of the small tables of a star join,
+      which the estimates make look free and which every later join then
+      repeats.  Between two orders of the same cost, the choice does not
+      depend on the order in which the FROM list was written.
 
     [condition_plan] proposes an order for the conditions of a WHERE clause,
     for the parameter [conditions] of JoinOrder.v, so that the plan does not
@@ -48,7 +53,9 @@
 
     The constants are those of the paper: none was fitted on a benchmark.
     Whether the index of a looked-up table is counted was decided on the 18
-    adapted TPC-H queries, as said above. *)
+    adapted TPC-H queries, as said above.  The rule on products was first left
+    out; it was added when star joins of 7 to 11 tables, on queries outside
+    that benchmark, showed what its absence costs. *)
 
 Set Implicit Arguments.
 From Stdlib Require Import Bool List Arith ZArith.
@@ -417,6 +424,24 @@ Fixpoint same_set (a b : list bool) : bool :=
   | _, _ => false
   end.
 
+(** A condition relates the table [t] to a table of [set]. *)
+Definition related (cs : list condition) (set : list bool) (t : nat) : bool :=
+  existsb
+    (fun c =>
+       existsb (Nat.eqb t) (c_tables c)
+       && existsb (fun i => negb (Nat.eqb i t) && member i set) (c_tables c))
+    cs.
+
+(** The tables that can come next after those of [set]: the tables that a
+    condition relates to them and, only when there is none, all the others. *)
+Definition candidates (cs : list condition) (order : list nat)
+           (set : list bool) : list nat :=
+  let rest := filter (fun t => negb (member t set)) order in
+  match filter (related cs set) rest with
+  | nil => rest
+  | l => l
+  end.
+
 (** One state for each set of tables: the cheapest. *)
 Fixpoint keep (s : state) (level : list state) : list state :=
   match level with
@@ -433,10 +458,8 @@ Definition next_level (repeated : bool) (tables : list (query * float))
   fold_left
     (fun acc s =>
        fold_left
-         (fun acc t =>
-            if member t (s_set s) then acc
-            else keep (extend repeated tables cs s t) acc)
-         order acc)
+         (fun acc t => keep (extend repeated tables cs s t) acc)
+         (candidates cs order (s_set s)) acc)
     level nil.
 
 Fixpoint search (repeated : bool) (tables : list (query * float))
@@ -455,7 +478,7 @@ Fixpoint greedy (repeated : bool) (tables : list (query * float))
   match k with
   | O => s
   | S k' =>
-    match filter (fun t => negb (member t (s_set s))) order with
+    match candidates cs order (s_set s) with
     | nil => s
     | t0 :: r =>
       greedy repeated tables cs order k'
