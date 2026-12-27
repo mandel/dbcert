@@ -182,10 +182,21 @@ let planner sizes schemaJS =
                  if k = [column] then Some (coq_string_of_string r') else None)
               foreign
   in
+  (* An entry "table.column" of the sizes is the number of distinct values
+     of that column. *)
+  let distinct _ a =
+    let name =
+      match (Obj.magic a : Sql_query_to_js.attribute0) with
+      | Sql_query_to_js.Attr_string s | Sql_query_to_js.Attr_Z s
+      | Sql_query_to_js.Attr_bool s | Sql_query_to_js.Attr_float s ->
+          string_of_coq_string s
+    in
+    List.assoc_opt name sizes
+  in
   ( Sql_query_to_js.join_plan Sql_query_to_js.tNull Sql_query_to_js.oRN
-      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key
+      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key distinct
   , Sql_query_to_js.condition_plan Sql_query_to_js.tNull
-      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key )
+      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key distinct )
 
 let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
     ~debug qselect =

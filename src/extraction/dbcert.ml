@@ -54,9 +54,11 @@ let args_list =
        " With -optim, -optim-checked or -optim-strict: order the tables of a \
         FROM list by the equalities and the filters of the WHERE clause");
       ("-table-sizes", Arg.String (fun s -> table_sizes := Some s),
-       "<file> With -join-order: order the tables with a cost model, from the \
-        number of rows of each table (one line \"table rows\" per table in \
-        <file>) and the keys declared in CREATE TABLE");
+       "<file> With -join-order: order the tables and the conditions with a \
+        cost model, from the statistics of <file> (a line \"table rows\" for \
+        the number of rows of a table, a line \"table.column values\" for the \
+        number of distinct values of a column) and the keys declared in \
+        CREATE TABLE");
       ("-check-input", Arg.Unit (fun () -> check_input := true),
        " With -optim-checked or -optim-strict: print the plan checked and the \
         types of its tables");
@@ -157,10 +159,12 @@ let read_table_sizes file =
           (match int_of_string_opt rows with
            | Some n when n >= 0 -> Some (String.lowercase_ascii table, n)
            | _ ->
-               Printf.eprintf "%s: not a number of rows: %s\n" file rows;
+               Printf.eprintf "%s: not a number: %s\n" file rows;
                exit 2)
       | _ ->
-          Printf.eprintf "%s: expected \"table rows\": %s\n" file l;
+          Printf.eprintf
+            "%s: expected \"table rows\" or \"table.column values\": %s\n"
+            file l;
           exit 2
   in
   List.filter_map line (String.split_on_char '\n' (read_file file))

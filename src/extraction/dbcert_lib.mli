@@ -156,12 +156,14 @@ type table = { table_name : string; table_columns : (string * column_type) list 
     ([ToEJsonJoinOrder.v]); with [check],
     [sql_query_to_imp_checked_ordered_is_sound] covers it.
 
-    [table_sizes], used with [join_order] only, gives the number of rows of
-    some tables.  The order of the joins is then the one that a cost model
-    proposes ([JoinPlan.v]) from these sizes and from the PRIMARY KEY and
-    FOREIGN KEY declarations of the CREATE TABLE statements, instead of the
-    one of the rules of [JoinOrder.v].  The same theorem covers it: it holds
-    for every order. *)
+    [table_sizes], used with [join_order] only, gives statistics: an entry
+    ["table"] is the number of rows of a table, an entry ["table.column"] the
+    number of distinct values of a column.  The order of the joins, and the
+    order of the conditions of a WHERE clause, are then the ones that a cost
+    model proposes ([JoinPlan.v]) from these statistics and from the PRIMARY
+    KEY and FOREIGN KEY declarations of the CREATE TABLE statements, instead
+    of the order of the rules of [JoinOrder.v] and the conditions as written.
+    The same theorem covers it: it holds for every order. *)
 val compile_all :
   ?optim:bool -> ?check:check_mode -> ?join_order:bool ->
   ?table_sizes:(string * int) list -> ?explain:bool ->

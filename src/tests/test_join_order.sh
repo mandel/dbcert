@@ -47,7 +47,8 @@ printf '%s\n' "create table r (a int, k int);" \
     > "$work/sizes.sql"
 sed 's/where k = x and y = b/where y = b and k = x/' "$work/sizes.sql" \
     > "$work/sizes-w.sql"
-printf '%s\n' "# rows of each table" "r 3" "s 2" "" "t 3" > "$work/sizes.txt"
+printf '%s\n' "# rows of each table" "r 3" "s 2" "" "t 3" \
+    "# distinct values of a column" "r.k 3" > "$work/sizes.txt"
 printf '%s\n' "r three" > "$work/bad-sizes.txt"
 cat > "$work/db.json" <<'EOF'
 { "r": [ { "a": { "$nat": 1 }, "k": { "$nat": 10 } },

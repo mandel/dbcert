@@ -1,4 +1,4 @@
-(** A join order from the sizes and the keys of the tables.
+(** A join order from statistics on the tables and from their keys.
 
     [join_plan] proposes an order for the tables of a FROM list, for the
     parameter [plan] of JoinOrder.v.  Nothing is proved in this file and
@@ -18,17 +18,20 @@
       that the lookup returns, plus the rows of the table itself, once, for
       the index that the lookup needs.  The index is not counted in a FROM
       list that uses a column of an enclosing query: such a list is evaluated
-      once for each row of that query, and the index is built once.
+      once for each row of that query, and the index is built once.  The
+      JavaScript runtime keeps the index of an input table from one execution
+      to the next: the model counts the first execution.  A variant that did
+      not count the index gave slower plans, because a lookup then costs as
+      little as one row of a scan, which it does not.
     - The size of a join is the product of the sizes of its tables and of the
       selectivities of the conditions that only use these tables.
     - Selectivities: [a = b] is [1 / max (V a) (V b)], where [V a] is the number
-      of distinct values of the column [a], known when a key says it (a primary
-      key has as many values as its table has rows, a foreign key at most as
-      many as the table that it refers to has rows); [a = constant] is
-      [1 / V a]; 1/10
-      when [V] is not known; 1/3 for another comparison; 1/2 for a condition
-      with a subquery; [and] multiplies, [or] is [x + y - x y], [not] is
-      [1 - x].
+      of distinct values of the column [a]: the number given for the column,
+      and otherwise what a key says (a primary key has as many values as its
+      table has rows, a foreign key at most as many as the table that it
+      refers to has rows); [a = constant] is [1 / V a]; 1/10 when [V] is not
+      known; 1/3 for another comparison; 1/2 for a condition with a subquery;
+      [and] multiplies, [or] is [x + y - x y], [not] is [1 - x].
     - A table of unknown size has 1000 rows.
     - The cheapest order is searched among all orders, by dynamic programming
       on the sets of tables, up to [exhaustive_limit] tables, and one table
@@ -43,7 +46,9 @@
     other conditions, the most selective first, then the conditions with a
     subquery, which cost most to evaluate.
 
-    The constants are those of the paper: none was fitted on a benchmark. *)
+    The constants are those of the paper: none was fitted on a benchmark.
+    Whether the index of a looked-up table is counted was decided on the 18
+    adapted TPC-H queries, as said above. *)
 
 Set Implicit Arguments.
 From Stdlib Require Import Bool List Arith ZArith.
@@ -93,6 +98,10 @@ Variable is_link : Tuple.predicate T -> bool.
     table that [a] refers to when [a] is a foreign key. *)
 Variable rows : relname -> option Z.
 Variable key : relname -> attribute -> option relname.
+
+(** [distinct r a] is the number of distinct values in the column [a] of the
+    table [r], when it is given. *)
+Variable distinct : relname -> attribute -> option Z.
 
 Notation sort := (SqlAlgebra.sort basesort).
 
@@ -147,9 +156,13 @@ Definition distinct_item (q : query) (a : attribute) : option float :=
         | Some p => snd p
         | None => a
         end in
-    match key r column with
-    | Some r' => Some (fmin (table_rows r) (table_rows r'))
-    | None => None
+    match distinct r column with
+    | Some v => Some (fmin (table_rows r) (fmax (fl v) float_one))
+    | None =>
+      match key r column with
+      | Some r' => Some (fmin (table_rows r) (table_rows r'))
+      | None => None
+      end
     end
   | None => None
   end.
