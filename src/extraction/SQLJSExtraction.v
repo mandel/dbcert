@@ -100,4 +100,4 @@ Extraction "extraction/sql_query_to_js.ml" ToEJson.sql_query_to_js ToEJson.sql_q
   ToEJsonJoinOrder.sql_query_to_js_checked_ordered
   ToEJsonJoinOrder.sql_query_accepted_ordered
   ToEJsonJoinOrder.sql_query_to_check_input_ordered
-  JoinPlan.join_plan.
+  JoinPlan.join_plan JoinPlan.condition_plan.

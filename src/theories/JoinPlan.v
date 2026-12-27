@@ -35,6 +35,14 @@
       after the other above.  Between two orders of the same cost, the choice
       does not depend on the order in which the FROM list was written.
 
+    [condition_plan] proposes an order for the conditions of a WHERE clause,
+    for the parameter [conditions] of JoinOrder.v, so that the plan does not
+    depend on the order in which they were written either.  A condition comes
+    as early as the tables that it uses allow.  For one table: first the
+    equalities that a lookup can use, the smallest lookup first, then the
+    other conditions, the most selective first, then the conditions with a
+    subquery, which cost most to evaluate.
+
     The constants are those of the paper: none was fitted on a benchmark. *)
 
 Set Implicit Arguments.
@@ -466,6 +474,137 @@ Definition join_plan (f : sql_formula) (l : list query) : option (list nat) :=
       | _ => None
       end
     else Some (rev (s_order (greedy repeated tables cs order n start)))
+  end.
+
+(** * The order of the conditions *)
+
+Fixpoint has_subquery (f : sql_formula) : bool :=
+  match f with
+  | Sql_Conj _ a b => has_subquery a || has_subquery b
+  | Sql_Not a => has_subquery a
+  | Sql_True _ => false
+  | Sql_Pred _ _ _ => false
+  | Sql_Quant _ _ _ _ _ => true
+  | Sql_In _ _ _ => true
+  | Sql_Exists _ _ => true
+  end.
+
+(** An order on conditions, to break ties without looking at where they were
+    written.  Two conditions with subqueries of the same kind compare as
+    equal: they stay in the order written. *)
+Definition shape (f : sql_formula) : nat :=
+  match f with
+  | Sql_True _ => 0
+  | Sql_Pred _ _ _ => 1
+  | Sql_Not _ => 2
+  | Sql_Conj _ _ _ => 3
+  | Sql_Quant _ _ _ _ _ => 4
+  | Sql_In _ _ _ => 5
+  | Sql_Exists _ _ => 6
+  end.
+
+Fixpoint compare_terms (l1 l2 : list aggterm) : comparison :=
+  match l1, l2 with
+  | nil, nil => Eq
+  | nil, _ :: _ => Lt
+  | _ :: _, nil => Gt
+  | a :: l1', b :: l2' =>
+    match Oset.compare (OAggT T) a b with
+    | Eq => compare_terms l1' l2'
+    | c => c
+    end
+  end.
+
+Fixpoint compare_formula (f g : sql_formula) : comparison :=
+  match f, g with
+  | Sql_Pred _ p l, Sql_Pred _ p' l' =>
+    match Oset.compare (OPred T) p p' with
+    | Eq => compare_terms l l'
+    | c => c
+    end
+  | Sql_Not a, Sql_Not b => compare_formula a b
+  | Sql_Conj o a b, Sql_Conj o' a' b' =>
+    match o, o' with
+    | And_F, Or_F => Lt
+    | Or_F, And_F => Gt
+    | _, _ =>
+      match compare_formula a a' with
+      | Eq => compare_formula b b'
+      | c => c
+      end
+    end
+  | _, _ => Nat.compare (shape f) (shape g)
+  end.
+
+(** What a condition is sorted by: the number of tables of the list that must
+    be joined before it can be tested, its kind (0: an equality for a lookup,
+    1: another condition, 2: a condition with a subquery), a weight (the rows
+    that the lookup returns, or the selectivity), and the condition itself. *)
+Record rank : Type :=
+  mk_rank { r_level : nat; r_kind : nat; r_weight : float; r_formula : sql_formula }.
+
+Definition rank_of (l : list query) (c : sql_formula) : rank :=
+  let info := condition_of l c in
+  let level := fold_left (fun m i => Nat.max m (S i)) (c_tables info) O in
+  let lookup :=
+      match level with
+      | O => None
+      | S t =>
+        match nth_error l t with
+        | Some q =>
+          match key_of q info with
+          | Some a =>
+            Some (estimated_rows q
+                  /. match distinct_item q a with
+                     | Some v => v
+                     | None => default_distinct
+                     end)
+          | None => None
+          end
+        | None => None
+        end
+      end in
+  match lookup with
+  | Some b => mk_rank level 0 b c
+  | None =>
+    mk_rank level (if has_subquery c then 2 else 1) (c_selectivity info) c
+  end.
+
+Definition rank_lt (a b : rank) : bool :=
+  if Nat.ltb (r_level a) (r_level b) then true
+  else if Nat.ltb (r_level b) (r_level a) then false
+  else if Nat.ltb (r_kind a) (r_kind b) then true
+  else if Nat.ltb (r_kind b) (r_kind a) then false
+  else if float_lt (r_weight a) (r_weight b) then true
+  else if float_lt (r_weight b) (r_weight a) then false
+  else
+    match compare_formula (r_formula a) (r_formula b) with
+    | Lt => true
+    | _ => false
+    end.
+
+Fixpoint insert_rank (x : nat * rank) (l : list (nat * rank)) : list (nat * rank) :=
+  match l with
+  | nil => x :: nil
+  | y :: l' => if rank_lt (snd x) (snd y) then x :: l else y :: insert_rank x l'
+  end.
+
+Fixpoint number_ranks (i : nat) (l : list rank) : list (nat * rank) :=
+  match l with
+  | nil => nil
+  | r :: l' => (i, r) :: number_ranks (S i) l'
+  end.
+
+(** The positions of the conjuncts of [f] in the order wanted, for the tables
+    [l] in their final order. *)
+Definition condition_plan (f : sql_formula) (l : list query) : option (list nat) :=
+  match conjuncts f with
+  | nil => None
+  | _ :: nil => None
+  | cs =>
+    Some (map fst
+              (fold_right insert_rank nil
+                          (number_ranks 0 (map (rank_of l) cs))))
   end.
 
 End Sec.

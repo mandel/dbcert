@@ -153,10 +153,11 @@ let declared_names () = List.rev_map (fun d -> d.table_name) !declared
 let declared_keys : (string * (string list * (string * string list) list)) list ref =
   ref []
 
-(* The order that [JoinPlan.v] proposes for the tables of a FROM list, from
-   the sizes given and the keys declared.  It is untrusted: the extracted
-   pass uses it only when it is a permutation of the tables. *)
-let join_plan sizes schemaJS =
+(* The orders that [JoinPlan.v] proposes for the tables of a FROM list and
+   for the conditions of its WHERE clause, from the sizes given and the keys
+   declared.  They are untrusted: the extracted pass uses an order only when
+   it lists each position once. *)
+let planner sizes schemaJS =
   let rows r = List.assoc_opt (string_of_coq_string r) sizes in
   let key r a =
     let r = string_of_coq_string r in
@@ -181,8 +182,10 @@ let join_plan sizes schemaJS =
                  if k = [column] then Some (coq_string_of_string r') else None)
               foreign
   in
-  Sql_query_to_js.join_plan Sql_query_to_js.tNull Sql_query_to_js.oRN
-    (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key
+  ( Sql_query_to_js.join_plan Sql_query_to_js.tNull Sql_query_to_js.oRN
+      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key
+  , Sql_query_to_js.condition_plan Sql_query_to_js.tNull
+      (Obj.magic schemaJS) Sql_query_to_js.is_eq_predicate rows key )
 
 let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
     ~debug qselect =
@@ -213,14 +216,13 @@ let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
   in
   (* With [join_order], the functions of [ToEJsonJoinOrder.v], which
      translate the query with its joins reordered. *)
-  let plan =
+  (* Without sizes, no order is proposed: the tables are ordered by the
+     rules of [JoinOrder.v] and the WHERE clauses are kept as written. *)
+  let plan, conditions =
     match table_sizes with
-    | Some sizes -> join_plan sizes schemaJS
-    | None -> fun _ _ -> None
+    | Some sizes -> planner sizes schemaJS
+    | None -> ((fun _ _ -> None), (fun _ _ -> None))
   in
-  (* No order is proposed for the conditions: the WHERE clauses are kept as
-     written. *)
-  let conditions _ _ = None in
   let check_input, accepts, to_js_checked =
     if join_order then
       Sql_query_to_js.(

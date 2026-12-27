@@ -9,7 +9,9 @@
 # first.sql: a FROM list whose first table r has no filter, while t has one:
 # the pass starts with t.
 # sizes.sql: the query of join.sql on tables that declare keys, compiled with
-# -table-sizes: the order comes from the cost model.
+# -table-sizes: the order comes from the cost model.  sizes-w.sql is the
+# same query with the conditions of its WHERE clause written in the other
+# order: with the cost model, the JavaScript must be the same.
 # The rows must be those of the same mode without the option, up to their order.
 #
 # The files are written to a new temporary directory, which is left there.
@@ -43,6 +45,8 @@ printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int primary key, y int, foreign key (y) references s (b));" \
     "select a, c from r, s, t where k = x and y = b;" \
     > "$work/sizes.sql"
+sed 's/where k = x and y = b/where y = b and k = x/' "$work/sizes.sql" \
+    > "$work/sizes-w.sql"
 printf '%s\n' "# rows of each table" "r 3" "s 2" "" "t 3" > "$work/sizes.txt"
 printf '%s\n' "r three" > "$work/bad-sizes.txt"
 cat > "$work/db.json" <<'EOF'
@@ -105,6 +109,19 @@ for mode in optim optim-checked; do
     check "sizes -$mode -join-order -table-sizes: another JavaScript" \
         sh -c '! cmp -s "$1" "$2"' sh \
         "$work/sizes-$mode/q.js" "$work/sizes-$mode-model/q.js"
+    sql=sizes-w.sql
+    run "sizes-w-$mode" "-$mode";                               plain=$?
+    run "sizes-w-$mode-model" "-$mode" -join-order \
+        -table-sizes "$work/sizes.txt";                         model=$?
+    sql=sizes.sql
+    check "sizes, conditions swapped, -$mode: exit status 0" [ $plain -eq 0 ]
+    check "sizes, conditions swapped, -$mode -join-order -table-sizes: exit status 0" \
+        [ $model -eq 0 ]
+    check "sizes, conditions swapped, -$mode: another JavaScript than as written" \
+        sh -c '! cmp -s "$1" "$2"' sh \
+        "$work/sizes-$mode/q.js" "$work/sizes-w-$mode/q.js"
+    check "sizes, conditions swapped, -$mode -join-order -table-sizes: the same JavaScript" \
+        cmp "$work/sizes-$mode-model/q.js" "$work/sizes-w-$mode-model/q.js"
 done
 
 run sizes-alone -optim -table-sizes "$work/sizes.txt"; alone=$?
