@@ -218,11 +218,15 @@ let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
     | Some sizes -> join_plan sizes schemaJS
     | None -> fun _ _ -> None
   in
+  (* No order is proposed for the conditions: the WHERE clauses are kept as
+     written. *)
+  let conditions _ _ = None in
   let check_input, accepts, to_js_checked =
     if join_order then
-      Sql_query_to_js.((fun s -> sql_query_to_check_input_ordered s plan),
-                       (fun s -> sql_query_accepted_ordered s plan),
-                       (fun s -> sql_query_to_js_checked_ordered s plan))
+      Sql_query_to_js.(
+        (fun s -> sql_query_to_check_input_ordered s plan conditions),
+        (fun s -> sql_query_accepted_ordered s plan conditions),
+        (fun s -> sql_query_to_js_checked_ordered s plan conditions))
     else
       Sql_query_to_js.(sql_query_to_check_input,
                        sql_query_accepted,
@@ -258,7 +262,8 @@ let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
         (* With [check], the query is refused before the type check, by a
            test that does not depend on [optim]. *)
         if join_order && optim && check = None then
-          Sql_query_to_js.sql_query_to_js_ordered schemaJS plan qSQLCoqJS
+          Sql_query_to_js.sql_query_to_js_ordered schemaJS plan conditions
+            qSQLCoqJS
         else
           Sql_query_to_js.sql_query_to_js schemaJS (optim && check = None) qSQLCoqJS
     | Some (_, annotation, _) -> to_js_checked schemaJS annotation qSQLCoqJS

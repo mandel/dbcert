@@ -69,8 +69,14 @@ Section ToEJsonJoinOrder.
     sql_formula TNull (SqlAlgebra.query TNull relname) ->
     list (SqlAlgebra.query TNull relname) -> option (list nat).
 
+  (** An order proposed from outside for the conditions of each WHERE clause,
+  with the same guarantee. *)
+  Variable conditions :
+    sql_formula TNull (SqlAlgebra.query TNull relname) ->
+    list (SqlAlgebra.query TNull relname) -> option (list nat).
+
   Notation query_join_order :=
-    (@JoinOrder.query_join_order TNull relname basesort is_eq_predicate plan).
+    (@JoinOrder.query_join_order TNull relname basesort is_eq_predicate plan conditions).
 
   (** ** The reordered query reads the same relations *)
 
@@ -111,6 +117,43 @@ Section ToEJsonJoinOrder.
       now rewrite join_chain_spine.
     Qed.
 
+    (** The completeness of a formula is a test on each of its conjuncts, so
+    it does not depend on their order. *)
+    Notation complete_f :=
+      (is_complete_instance_f (fun i q => is_complete_instance_q i q) i).
+
+    Lemma is_complete_conjuncts f :
+      complete_f f = forallb (fun c => complete_f c) (conjuncts f).
+    Proof.
+      induction f as [ [ | ] f1 IH1 f2 IH2 | f IH | | p l | qu p l q | s q | q ];
+        try (cbn [conjuncts forallb]; symmetry; apply andb_true_r).
+      cbn [conjuncts FormulaToNRAEnv.is_complete_instance_f].
+      now rewrite forallb_app, IH1, IH2.
+    Qed.
+
+    Lemma is_complete_conjunction l :
+      complete_f (conjunction l) = forallb (fun c => complete_f c) l.
+    Proof.
+      destruct l as [ | c r]; [reflexivity | ].
+      unfold conjunction. revert c.
+      induction r as [ | d r IHr]; intros c.
+      - cbn [fold_left forallb]. symmetry. apply andb_true_r.
+      - cbn [fold_left]. rewrite IHr.
+        cbn [forallb FormulaToNRAEnv.is_complete_instance_f].
+        now rewrite andb_assoc.
+    Qed.
+
+    Lemma is_complete_reorder_conditions f (l:list query_sqlalg) :
+      complete_f (@reorder_conditions TNull relname conditions f l) = complete_f f.
+    Proof.
+      unfold reorder_conditions.
+      destruct (conditions f l) as [o| ]; [ | reflexivity].
+      destruct (positions_ok (length (conjuncts f)) o) eqn:E; [ | reflexivity].
+      rewrite is_complete_conjunction, (is_complete_conjuncts f).
+      apply forallb_permutation, Permutation_sym.
+      now apply positions_ok_permutation.
+    Qed.
+
     (** The size of a part of a query is below the fuel. *)
     Local Ltac part_of :=
       first
@@ -136,7 +179,7 @@ Section ToEJsonJoinOrder.
         (forall f,
             (tree_size (tree_of_sql_formula (@tree_of_query TNull relname) f) <= n)%nat ->
             is_complete_instance_f (fun i q => is_complete_instance_q i q) i
-              (@sql_formula_join_order TNull relname basesort is_eq_predicate plan f)
+              (@sql_formula_join_order TNull relname basesort is_eq_predicate plan conditions f)
             = is_complete_instance_f (fun i q => is_complete_instance_q i q) i f).
     Proof.
       induction n as [ | n IHn]; split.
@@ -155,7 +198,7 @@ Section ToEJsonJoinOrder.
           cbn [QueryToNRAEnv.is_complete_instance_q].
           apply (proj1 IHn); fuel Hn.
         + cbn [QueryToNRAEnv.is_complete_instance_q].
-          rewrite is_complete_reorder_sigma.
+          rewrite is_complete_reorder_sigma, is_complete_reorder_conditions.
           f_equal; [apply (proj1 IHn) | apply (proj2 IHn)]; fuel Hn.
         + destruct s as [s].
           cbn [QueryToNRAEnv.is_complete_instance_q].

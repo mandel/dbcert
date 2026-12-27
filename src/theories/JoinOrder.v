@@ -15,7 +15,13 @@
     of the tables in the order wanted (JoinPlan.v computes one from the sizes
     and the keys of the tables).  The proposal is used when it is a permutation
     of the positions ([positions_ok]), and the rules above apply otherwise, so
-    that nothing has to be proved about how it is computed. *)
+    that nothing has to be proved about how it is computed.
+
+    The conditions of the WHERE clause can be reordered in the same way: the
+    AND of SQL is commutative and associative in three-valued logic, so any
+    order of the conjuncts has the same truth value.  [conditions] proposes the
+    positions of the conjuncts in the order wanted, and the clause is kept as
+    written when the proposal is not a permutation of the positions. *)
 
 Set Implicit Arguments.
 From Stdlib Require Import Bool List Arith NArith Psatz Permutation.
@@ -74,6 +80,13 @@ Variable is_link : Tuple.predicate T -> bool.
     leave the choice to the rules of this file.  Soundness does not depend on
     it either. *)
 Variable plan : sql_formula -> list query -> option (list nat).
+
+(** An order proposed from outside for the conditions: for a WHERE clause and
+    the tables of its FROM list in their final order, the positions of the
+    conjuncts of the clause (positions in [conjuncts]) in the order wanted, or
+    [None] to keep the clause as it is.  Soundness does not depend on it
+    either. *)
+Variable conditions : sql_formula -> list query -> option (list nat).
 
 Notation sort := (SqlAlgebra.sort basesort).
 Notation eval_query := (SqlAlgebra.eval_query basesort instance unknown contains_nulls).
@@ -352,10 +365,12 @@ Lemma map_nth_positions :
     map (fun i => nth i l d) (seq 0 (length l)) = l.
 Proof. intros A d l. exact (map_nth_positions_from d l nil). Qed.
 
-Lemma by_positions_permutation :
-  forall l o, positions_ok (length l) o = true -> Permutation l (by_positions l o).
+Lemma positions_ok_permutation :
+  forall (A : Type) (d : A) (l : list A) o,
+    positions_ok (length l) o = true ->
+    Permutation l (map (fun i => nth i l d) o).
 Proof.
-  intros l o H. unfold positions_ok in H.
+  intros A d l o H. unfold positions_ok in H.
   rewrite !andb_true_iff in H. destruct H as [[H1 H2] H3].
   apply Nat.eqb_eq in H1. rewrite forallb_forall in H2.
   assert (Permutation o (seq 0 (length l))) as P.
@@ -364,11 +379,14 @@ Proof.
     - rewrite length_seq, H1. apply Nat.le_refl.
     - intros i Hi. apply in_seq. split; [apply Nat.le_0_l| ].
       simpl. apply Nat.ltb_lt. now apply H2. }
-  apply Permutation_trans
-    with (map (fun i => nth i l (Q_Empty_Tuple T relname)) (seq 0 (length l))).
+  apply Permutation_trans with (map (fun i => nth i l d) (seq 0 (length l))).
   - rewrite map_nth_positions. apply Permutation_refl.
-  - unfold by_positions. apply Permutation_map, Permutation_sym. exact P.
+  - apply Permutation_map, Permutation_sym. exact P.
 Qed.
+
+Lemma by_positions_permutation :
+  forall l o, positions_ok (length l) o = true -> Permutation l (by_positions l o).
+Proof. intros l o H. now apply positions_ok_permutation. Qed.
 
 Lemma reorder_is_permutation :
   forall f l, Permutation l (reorder f l).
@@ -381,6 +399,28 @@ Qed.
 
 Definition reorder_sigma (f : sql_formula) (q : query) : query :=
   join_chain (reorder f (join_spine q)).
+
+(** * The order of the conditions *)
+
+(** The formula whose conjuncts are those of [l], nested to the left as the
+    front end builds them. *)
+Definition conjunction (l : list sql_formula) : sql_formula :=
+  match l with
+  | nil => Sql_True _
+  | c :: r => fold_left (Sql_Conj And_F) r c
+  end.
+
+(** The WHERE clause [f] over the tables [l], with its conjuncts in the order
+    that [conditions] proposes when it is a permutation of the positions, and
+    [f] itself otherwise. *)
+Definition reorder_conditions (f : sql_formula) (l : list query) : sql_formula :=
+  match conditions f l with
+  | Some o =>
+    if positions_ok (length (conjuncts f)) o
+    then conjunction (map (fun i => nth i (conjuncts f) (Sql_True _)) o)
+    else f
+  | None => f
+  end.
 
 (** * The pass *)
 
@@ -403,7 +443,8 @@ Fixpoint query_join_order (q : query) : query :=
            | Sql_Exists _ sq => Sql_Exists _ (query_join_order sq)
            end) in
     let f' := sql_formula_join_order f in
-    Q_Sigma f' (reorder_sigma f' (query_join_order q))
+    let l := reorder f' (join_spine (query_join_order q)) in
+    Q_Sigma (reorder_conditions f' l) (join_chain l)
   | Q_Gamma s aggs f q =>
     let sql_formula_join_order :=
         (fix sql_formula_join_order (f : sql_formula) : sql_formula :=
@@ -439,7 +480,10 @@ Lemma query_join_order_unfold (q : query) :
   | Q_NaturalJoin q1 q2 => Q_NaturalJoin (query_join_order q1) (query_join_order q2)
   | Q_Pi s q => Q_Pi s (query_join_order q)
   | Q_Sigma f q =>
-    Q_Sigma (sql_formula_join_order f)
+    Q_Sigma (reorder_conditions
+               (sql_formula_join_order f)
+               (reorder (sql_formula_join_order f)
+                        (join_spine (query_join_order q))))
             (reorder_sigma (sql_formula_join_order f) (query_join_order q))
   | Q_Gamma s aggs f q =>
     Q_Gamma s aggs (sql_formula_join_order f) (query_join_order q)
@@ -686,6 +730,74 @@ Proof.
   rewrite join_chain_spine. apply Fset.equal_refl.
 Qed.
 
+(** * Conjunctions in any order *)
+
+(** The AND of a list of truth values. *)
+Definition all_true (l : list (Bool.b (B T))) : Bool.b (B T) :=
+  fold_right (Bool.andb (B T)) (Bool.true (B T)) l.
+
+Lemma all_true_app :
+  forall l1 l2,
+    all_true (l1 ++ l2) = Bool.andb (B T) (all_true l1) (all_true l2).
+Proof.
+  induction l1 as [ |b l1 IH]; intro l2; simpl.
+  - now rewrite Bool.andb_true_l.
+  - now rewrite IH, Bool.andb_assoc.
+Qed.
+
+Lemma all_true_permutation :
+  forall l l', Permutation l l' -> all_true l = all_true l'.
+Proof.
+  intros l l' H.
+  induction H as [ |x l l' H IH|x y l|l l' l'' H IH H' IH']; simpl.
+  - reflexivity.
+  - now rewrite IH.
+  - now rewrite !Bool.andb_assoc, (Bool.andb_comm _ y).
+  - now rewrite IH.
+Qed.
+
+Lemma eval_conjuncts :
+  forall env f,
+    eval_sql_formula eval_query env f =
+    all_true (map (eval_sql_formula eval_query env) (conjuncts f)).
+Proof.
+  intros env f.
+  assert (one : forall b : Bool.b (B T), b = all_true (b :: nil)).
+  { intro b. simpl. now rewrite Bool.andb_comm, Bool.andb_true_l. }
+  induction f as [ [ | ] f1 IH1 f2 IH2|f IH| |p l|qu p l q|s q|q];
+    try apply one.
+  cbn [conjuncts]. rewrite map_app, all_true_app, <- IH1, <- IH2. reflexivity.
+Qed.
+
+Lemma eval_conjunction :
+  forall env l,
+    eval_sql_formula eval_query env (conjunction l) =
+    all_true (map (eval_sql_formula eval_query env) l).
+Proof.
+  intros env [ |c r]; [reflexivity| ].
+  unfold conjunction. revert c.
+  induction r as [ |d r IH]; intro c.
+  - simpl. now rewrite Bool.andb_comm, Bool.andb_true_l.
+  - cbn [fold_left]. rewrite IH. cbn [map all_true fold_right].
+    change (eval_sql_formula eval_query env (Sql_Conj And_F c d))
+      with (Bool.andb (B T) (eval_sql_formula eval_query env c)
+                      (eval_sql_formula eval_query env d)).
+    now rewrite Bool.andb_assoc.
+Qed.
+
+Lemma reorder_conditions_is_sound :
+  forall env f l,
+    eval_sql_formula eval_query env (reorder_conditions f l) =
+    eval_sql_formula eval_query env f.
+Proof.
+  intros env f l. unfold reorder_conditions.
+  destruct (conditions f l) as [o| ]; [ |reflexivity].
+  destruct (positions_ok (length (conjuncts f)) o) eqn:E; [ |reflexivity].
+  rewrite eval_conjunction, (eval_conjuncts env f).
+  apply all_true_permutation, Permutation_map, Permutation_sym.
+  now apply positions_ok_permutation.
+Qed.
+
 (** * Soundness of the pass *)
 
 Lemma sort_query_join_order :
@@ -759,7 +871,8 @@ Proof.
       simpl SqlAlgebra.eval_query. apply Febag.filter_eq.
       * eapply Febag.equal_trans; [apply reorder_sigma_is_sound| ].
         apply IHn. simpl in Hn. lia.
-      * intros x1 x2 H1 H2. destruct IHn as [IHn1 IHn2]. rewrite IHn2.
+      * intros x1 x2 H1 H2. destruct IHn as [IHn1 IHn2].
+        rewrite reorder_conditions_is_sound, IHn2.
         -- erewrite eval_f_eq; eauto.
         -- simpl in Hn. clear -Hn.
            assert (H:forall (x y:nat), S (x + y) <= S n -> x <= n) by (intros; lia).
