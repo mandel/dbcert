@@ -24,6 +24,7 @@ let verbose = ref false
 let optim = ref false
 let check = ref None
 let check_input = ref false
+let join_order = ref false
 let explain_check = ref false
 
 (* Whether -optim-strict refused a query. *)
@@ -48,6 +49,9 @@ let args_list =
         without otherwise (overrides -optim)");
       ("-optim-strict", Arg.Unit (fun () -> check := Some Dbcert_lib.Strict),
        " As -optim-checked, but a query that the type check refuses is an error");
+      ("-join-order", Arg.Unit (fun () -> join_order := true),
+       " With -optim, -optim-checked or -optim-strict: join first the tables \
+        that the equalities of the WHERE clause link");
       ("-check-input", Arg.Unit (fun () -> check_input := true),
        " With -optim-checked or -optim-strict: print the plan checked and the \
         types of its tables");
@@ -138,12 +142,18 @@ let emit fileSQL index (q : Dbcert_lib.query_result) =
 
 let _ =
   Arg.parse args_list (anon_args input_files) usage;
+  if !join_order && not !optim && !check = None then begin
+    Printf.eprintf
+      "%s: -join-order needs -optim, -optim-checked or -optim-strict\n"
+      Sys.argv.(0);
+    exit 2
+  end;
   if (List.length !input_files <> 1) then
     Printf.printf "Argument required: file with create and select queries\n"
   else
     let fileSQL = List.nth !input_files 0 in
     match Dbcert_lib.compile_all ~optim:!optim ?check:!check
-            ~explain:!explain_check ~debug:!verbose (read_file fileSQL) with
+            ~join_order:!join_order ~explain:!explain_check ~debug:!verbose (read_file fileSQL) with
     | Ok queries ->
         List.iteri (emit fileSQL) queries;
         Printf.printf "Compilation to JavaScript finished\n";

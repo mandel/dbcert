@@ -147,7 +147,7 @@ let declared : table list ref = ref []
 
 let declared_names () = List.rev_map (fun d -> d.table_name) !declared
 
-let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
+let compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselect =
   let ctxt = ToCoq.init_context () in
   let (schema, _, _) = ctxt in
   let qSQLCoq = ToCoq.select ctxt qselect in
@@ -173,12 +173,24 @@ let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
                ; nraenv_optimized = string_of_nra qNRAopt }
       | None -> None
   in
+  (* With [join_order], the functions of [ToEJsonJoinOrder.v], which
+     translate the query with its joins reordered. *)
+  let check_input, accepts, to_js_checked =
+    if join_order then
+      Sql_query_to_js.(sql_query_to_check_input_ordered,
+                       sql_query_accepted_ordered,
+                       sql_query_to_js_checked_ordered)
+    else
+      Sql_query_to_js.(sql_query_to_check_input,
+                       sql_query_accepted,
+                       sql_query_to_js_checked)
+  in
   (* The annotation is untrusted: the extracted functions check it. *)
   let checked =
     match check with
     | None -> None
     | Some mode ->
-        match Sql_query_to_js.sql_query_to_check_input schemaJS qSQLCoqJS with
+        match check_input schemaJS qSQLCoqJS with
         | None -> None
         | Some (plan, types) ->
             (* A producer that fails only costs the optimization. *)
@@ -187,8 +199,7 @@ let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
               | Some a -> a
               | None | exception _ -> Annot.none
             in
-            let accepted =
-              Sql_query_to_js.sql_query_accepted schemaJS annotation qSQLCoqJS in
+            let accepted = accepts schemaJS annotation qSQLCoqJS in
             Some (mode, annotation,
                   { accepted
                   ; plan = string_of_nra plan
@@ -203,9 +214,11 @@ let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
     | None ->
         (* With [check], the query is refused before the type check, by a
            test that does not depend on [optim]. *)
-        Sql_query_to_js.sql_query_to_js schemaJS (optim && check = None) qSQLCoqJS
-    | Some (_, annotation, _) ->
-        Sql_query_to_js.sql_query_to_js_checked schemaJS annotation qSQLCoqJS
+        if join_order && optim && check = None then
+          Sql_query_to_js.sql_query_to_js_ordered schemaJS qSQLCoqJS
+        else
+          Sql_query_to_js.sql_query_to_js schemaJS (optim && check = None) qSQLCoqJS
+    | Some (_, annotation, _) -> to_js_checked schemaJS annotation qSQLCoqJS
   in
   let explain check =
     Sql_explain.verified schema_tables (declared_names ()) qselect check ~sqlcoq
@@ -243,12 +256,14 @@ let compile_query_unguarded ~optim ~check ~explain:why ~debug qselect =
 (* The typing pass reports some queries it cannot type with [Failure],
    and others with whatever [List.assoc] or [List.map2] raised; the
    marshalling's [failwith]s guard invariants the parser ensures. *)
-let compile_query ~optim ~check ~explain:why ~debug qselect =
+let compile_query ~optim ~check ~join_order ~explain:why ~debug qselect =
   let unsupported msg =
     Error (Unsupported_query
              (Sql_explain.front_end schema_tables (declared_names ()) qselect msg))
   in
-  try compile_query_unguarded ~optim ~check ~explain:why ~debug qselect with
+  try
+    compile_query_unguarded ~optim ~check ~join_order ~explain:why ~debug qselect
+  with
   | Failure msg -> unsupported (Some msg)
   | Not_found | Invalid_argument _ -> unsupported None
 
@@ -337,7 +352,8 @@ let unbound_parameter text (p : Sql_prepare.placeholder) =
         parameters; the JavaScript library binds them."
        (Sql_explain.at text p.offset))
 
-let compile_all ?(optim = false) ?check ?(explain = false) ?(debug = false) sql =
+let compile_all ?(optim = false) ?check ?(join_order = false) ?(explain = false)
+    ?(debug = false) sql =
   reset_schema ();
   declared := [];
   let acc = ref [] in
@@ -353,7 +369,7 @@ let compile_all ?(optim = false) ?check ?(explain = false) ?(debug = false) sql 
         (match Sql_prepare.placeholders line with
          | p :: _ -> Error (unbound_parameter sql p)
          | [] ->
-             match compile_query ~optim ~check ~explain ~debug qselect with
+             match compile_query ~optim ~check ~join_order ~explain ~debug qselect with
              | Ok q -> acc := q :: !acc; Ok ()
              | Error e -> Error e)
     | (Sql_ast.SQL_Insert _ | Sql_ast.SQL_Update _ | Sql_ast.SQL_Delete _) as line ->
@@ -541,7 +557,8 @@ let prepare_unguarded sql index (schema : table list) (params : parameter array)
   let describe o = "parameter " ^ string_of_int (number o + 1) in
   let compile_bound q =
     declared := !tables;
-    match compile_query ~optim:false ~check:None ~explain:false ~debug:false q with
+    match compile_query ~optim:false ~check:None ~join_order:false
+            ~explain:false ~debug:false q with
     | Error e -> raise (Invalid e)
     | Ok r ->
         (match r.javascript with

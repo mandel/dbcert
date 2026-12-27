@@ -149,9 +149,15 @@ type table = { table_name : string; table_columns : (string * column_type) list 
     [check] runs the optimisers too, but only on a plan that a verified type
     checker accepts: [sql_query_to_imp_checked_is_sound], in
     [ToEJsonChecked.v], covers it.  [optim] is then ignored.  [explain] says
-    why the checker refuses a query; it changes nothing else. *)
+    why the checker refuses a query; it changes nothing else.
+
+    [join_order], which needs [optim] or [check] and is ignored without
+    them, translates the query with the joins of its FROM lists reordered
+    ([ToEJsonJoinOrder.v]); with [check],
+    [sql_query_to_imp_checked_ordered_is_sound] covers it. *)
 val compile_all :
-  ?optim:bool -> ?check:check_mode -> ?explain:bool -> ?debug:bool -> string ->
+  ?optim:bool -> ?check:check_mode -> ?join_order:bool -> ?explain:bool ->
+  ?debug:bool -> string ->
   (query_result list, error) result
 
 (** A query compiled with everything a caller needs to run it. *)
