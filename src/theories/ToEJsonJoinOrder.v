@@ -131,11 +131,36 @@ Section ToEJsonJoinOrder.
       now rewrite forallb_app, IH1, IH2.
     Qed.
 
+    Lemma is_complete_pair_up l :
+      forallb (fun c => complete_f c) (pair_up l) = forallb (fun c => complete_f c) l.
+    Proof.
+      assert (H : forall (n : nat) l, (length l <= n)%nat ->
+                forallb (fun c => complete_f c) (pair_up l)
+                = forallb (fun c => complete_f c) l).
+      { induction n as [ | n IHn]; intros [ | a [ | b r]] Hl; try reflexivity.
+        - simpl in Hl. lia.
+        - cbn [pair_up forallb FormulaToNRAEnv.is_complete_instance_f].
+          rewrite IHn by (apply Nat.lt_le_incl, le_S_n; exact Hl).
+          now rewrite andb_assoc. }
+      now apply (H (length l)).
+    Qed.
+
+    Lemma is_complete_pair_rounds fuel l :
+      forallb (fun c => complete_f c) (pair_rounds fuel l)
+      = forallb (fun c => complete_f c) l.
+    Proof.
+      revert l. induction fuel as [ | n IHn]; intro l; [reflexivity | ].
+      destruct l as [ | a [ | b r]]; try reflexivity.
+      cbn [pair_rounds]. rewrite IHn. apply is_complete_pair_up.
+    Qed.
+
     Lemma is_complete_conjunction l :
       complete_f (conjunction l) = forallb (fun c => complete_f c) l.
     Proof.
-      destruct l as [ | c r]; [reflexivity | ].
-      unfold conjunction. revert c.
+      unfold conjunction.
+      rewrite <- (is_complete_pair_rounds (length l) l).
+      destruct (pair_rounds (length l) l) as [ | c r]; [reflexivity | ].
+      revert c.
       induction r as [ | d r IHr]; intros c.
       - cbn [fold_left forallb]. symmetry. apply andb_true_r.
       - cbn [fold_left]. rewrite IHr.

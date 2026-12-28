@@ -9,6 +9,12 @@
 # cond.sql: the same join with a third condition, on r and s; cond-w.sql is
 # the same query with the conditions of its WHERE clause written in the other
 # order: with the option, the JavaScript must be the same.
+# long.sql: the join of cond.sql with 16 conditions.  The translation to NRAEnv
+# copies each operand of an AND three or four times, so a chain of 16
+# conditions nested to the left gives a plan that takes hours to optimize.  The
+# pass rebuilds the conjunction as a balanced tree, and the query compiles in
+# about a second.  It is only compiled with the option, under a time limit
+# (LONG_LIMIT seconds, 120 by default) when the command timeout exists.
 # first.sql: a FROM list whose first table r has no filter, while t has one:
 # the pass starts with t.
 # sizes.sql: the query of join.sql on tables that declare keys, compiled with
@@ -43,6 +49,8 @@ sed 's/where k = x and y = b/where k = x and y = b and a < c/' "$work/join.sql" 
     > "$work/cond.sql"
 sed 's/where k = x and y = b/where a < c and y = b and k = x/' "$work/join.sql" \
     > "$work/cond-w.sql"
+sed 's/where k = x and y = b/where k = x and y = b and a < c and a > 0 and a < 100 and c > 0 and c < 1000 and b > 0 and b < 100 and x > 0 and x < 100 and y > 0 and y < 100 and k > 0 and k < 100 and a < 51/' \
+    "$work/join.sql" > "$work/long.sql"
 printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int, y int);" \
     "select a, x from r, t where k = x and y = 7;" \
@@ -124,6 +132,25 @@ for mode in optim optim-checked; do
         "$work/cond-$mode/q.js" "$work/cond-w-$mode/q.js"
     check "cond, conditions in another order, -$mode -join-order: the same JavaScript" \
         cmp "$work/cond-$mode-join/q.js" "$work/cond-w-$mode-join/q.js"
+done
+
+# A long WHERE clause compiles, and in a reasonable time.
+if command -v timeout > /dev/null 2>&1; then
+    limit="timeout ${LONG_LIMIT:-120}"
+else
+    limit=
+fi
+sql=long.sql
+for mode in optim optim-checked; do
+    mkdir "$work/long-$mode-join" || exit 1
+    (cd "$work/long-$mode-join" &&
+     $limit "$DBCERT" "-$mode" -join-order -link -output q.js "../$sql" > out 2> err)
+    joined=$?
+    check "long -$mode -join-order: 16 conditions compile, exit status 0" \
+        [ $joined -eq 0 ]
+    check "long -$mode -join-order: the query runs" rows "long-$mode-join"
+    check "long -$mode -join-order: the rows of cond" \
+        cmp "$work/cond-$mode-join/rows" "$work/long-$mode-join/rows"
 done
 
 sql=sizes.sql

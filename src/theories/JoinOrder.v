@@ -402,10 +402,33 @@ Definition reorder_sigma (f : sql_formula) (q : query) : query :=
 
 (** * The order of the conditions *)
 
-(** The formula whose conjuncts are those of [l], nested to the left as the
-    front end builds them. *)
-Definition conjunction (l : list sql_formula) : sql_formula :=
+(** One round of pairing: the formulas of [l] two by two, in the same order. *)
+Fixpoint pair_up (l : list sql_formula) : list sql_formula :=
   match l with
+  | a :: b :: r => Sql_Conj And_F a b :: pair_up r
+  | _ => l
+  end.
+
+(** At most [fuel] rounds of pairing, until one formula is left. *)
+Fixpoint pair_rounds (fuel : nat) (l : list sql_formula) : list sql_formula :=
+  match fuel with
+  | O => l
+  | S n =>
+    match l with
+    | _ :: _ :: _ => pair_rounds n (pair_up l)
+    | _ => l
+    end
+  end.
+
+(** The formula whose conjuncts are those of [l], in the same order, as a
+    balanced tree.  The front end nests a conjunction to the left, and the
+    translation to NRAEnv copies each operand of an AND three or four times:
+    in a chain of n conditions the first one is copied 3^(n-1) times, in a
+    balanced tree no condition is copied more than 4^d times, where d is the
+    depth of the tree: at most 4 n^2 times.  The optimizer shares the copies
+    again, but it has to walk them first. *)
+Definition conjunction (l : list sql_formula) : sql_formula :=
+  match pair_rounds (length l) l with
   | nil => Sql_True _
   | c :: r => fold_left (Sql_Conj And_F) r c
   end.
@@ -769,13 +792,46 @@ Proof.
   cbn [conjuncts]. rewrite map_app, all_true_app, <- IH1, <- IH2. reflexivity.
 Qed.
 
+Lemma all_true_pair_up :
+  forall env l,
+    all_true (map (eval_sql_formula eval_query env) (pair_up l)) =
+    all_true (map (eval_sql_formula eval_query env) l).
+Proof.
+  intro env.
+  assert (H : forall n l, length l <= n ->
+            all_true (map (eval_sql_formula eval_query env) (pair_up l)) =
+            all_true (map (eval_sql_formula eval_query env) l)).
+  { induction n as [ |n IH]; intros [ |a [ |b r]] Hl; try reflexivity.
+    - simpl in Hl. lia.
+    - cbn [pair_up map all_true fold_right].
+      rewrite IH by (simpl in Hl; lia).
+      change (eval_sql_formula eval_query env (Sql_Conj And_F a b))
+        with (Bool.andb (B T) (eval_sql_formula eval_query env a)
+                        (eval_sql_formula eval_query env b)).
+      cbn [all_true fold_right]. now rewrite Bool.andb_assoc. }
+  intro l. now apply (H (length l)).
+Qed.
+
+Lemma all_true_pair_rounds :
+  forall env fuel l,
+    all_true (map (eval_sql_formula eval_query env) (pair_rounds fuel l)) =
+    all_true (map (eval_sql_formula eval_query env) l).
+Proof.
+  intros env fuel.
+  induction fuel as [ |n IH]; intro l; [reflexivity| ].
+  destruct l as [ |a [ |b r]]; try reflexivity.
+  cbn [pair_rounds]. rewrite IH. apply all_true_pair_up.
+Qed.
+
 Lemma eval_conjunction :
   forall env l,
     eval_sql_formula eval_query env (conjunction l) =
     all_true (map (eval_sql_formula eval_query env) l).
 Proof.
-  intros env [ |c r]; [reflexivity| ].
-  unfold conjunction. revert c.
+  intros env l. unfold conjunction.
+  rewrite <- (all_true_pair_rounds env (length l) l).
+  destruct (pair_rounds (length l) l) as [ |c r]; [reflexivity| ].
+  revert c.
   induction r as [ |d r IH]; intro c.
   - simpl. now rewrite Bool.andb_comm, Bool.andb_true_l.
   - cbn [fold_left]. rewrite IH. cbn [map all_true fold_right].
