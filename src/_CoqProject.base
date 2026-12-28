@@ -1,4 +1,9 @@
 -R . DBCert
 
+theories/JoinOrder.v
+theories/JoinPlan.v
 theories/ToEJson.v
+theories/InstanceTyping.v
+theories/ToEJsonChecked.v
+theories/ToEJsonJoinOrder.v
 extraction/SQLJSExtraction.v

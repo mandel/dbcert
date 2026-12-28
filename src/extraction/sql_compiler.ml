@@ -440,3 +440,27 @@ let to_string pp x =
 
 let string_of_query = to_string pp_query
 let string_of_nra = to_string pp_nra
+
+
+(** Pretty-printer for the types of Q*cert **)
+
+let rec pp_rtype out (t:Sql_query_to_js.rtype_UU2080_) =
+  match t with
+    | Sql_query_to_js.Bottom_UU2080_ -> Printf.bprintf out "Bottom"
+    | Sql_query_to_js.Top_UU2080_ -> Printf.bprintf out "Top"
+    | Sql_query_to_js.Unit_UU2080_ -> Printf.bprintf out "Unit"
+    | Sql_query_to_js.Nat_UU2080_ -> Printf.bprintf out "Nat"
+    | Sql_query_to_js.Float_UU2080_ -> Printf.bprintf out "Float"
+    | Sql_query_to_js.Bool_UU2080_ -> Printf.bprintf out "Bool"
+    | Sql_query_to_js.String_UU2080_ -> Printf.bprintf out "String"
+    | Sql_query_to_js.Coll_UU2080_ t -> Printf.bprintf out "(Coll %a)" pp_rtype t
+    | Sql_query_to_js.Rec_UU2080_ (k, l) ->
+       let kind = match k with
+         | Sql_query_to_js.Open -> "Open" | Sql_query_to_js.Closed -> "Closed" in
+       Printf.bprintf out "(Rec %s %a)" kind (pp_list (pp_pair pp_char_list pp_rtype)) l
+    | Sql_query_to_js.Either_UU2080_ (t1, t2) -> Printf.bprintf out "(Either %a %a)" pp_rtype t1 pp_rtype t2
+    | Sql_query_to_js.Arrow_UU2080_ (t1, t2) -> Printf.bprintf out "(Arrow %a %a)" pp_rtype t1 pp_rtype t2
+    | Sql_query_to_js.Brand_UU2080_ _ -> Printf.bprintf out "(Brand _)"
+    | Sql_query_to_js.Foreign_UU2080_ _ -> Printf.bprintf out "(Foreign _)"
+
+let string_of_rtype = to_string pp_rtype

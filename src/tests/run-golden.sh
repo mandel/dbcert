@@ -20,7 +20,9 @@
 #   tests/run-golden.sh -u       regenerate the golden files
 #
 # Each case with a database is also compiled with -esm and run again; the
-# results must be the same as with -link.
+# results must be the same as with -link.  And it is compiled with
+# -optim-checked and run again: the queries that the type check accepts must
+# give the golden rows too, in the same order.
 #
 # What is recorded per query file <case>:
 #   golden/<case>.out    compiler stdout, with the output path normalised
@@ -94,6 +96,16 @@ while read -r sql db; do
             "$NODE" "$here/../dbcertRun.js" "$m" "$db" >> "$out/$case.esm.run" 2>&1 || \
                 echo "RUN FAILED" >> "$out/$case.esm.run"
         done
+        # And optimized where the type check accepts them.
+        "$DBCERT" -optim-checked -link -output "$out/optim-$case.js" "$sql" \
+            > /dev/null 2> "$out/$case.optim.err" || true
+        : > "$out/$case.optim.run"
+        for js in "$out/optim-$case".js "$out/optim-$case"_*.js; do
+            [ -f "$js" ] || continue
+            printf '%s: ' "$(basename "$js" | sed -e 's|^optim-||')" >> "$out/$case.optim.run"
+            "$NODE" "$here/../dbcertRun.js" "$js" "$db" >> "$out/$case.optim.run" 2>&1 || \
+                echo "RUN FAILED" >> "$out/$case.optim.run"
+        done
     fi
 
     if [ "$update" = yes ]; then
@@ -112,6 +124,14 @@ while read -r sql db; do
         if [ "$db" != "-" ] && \
            ! diff -u "$out/$case.run" "$out/$case.esm.run" > "$out/$case.esm.diff" 2>&1; then
             echo "FAIL $case.run with -esm"; cat "$out/$case.esm.diff"; case_status=1
+        fi
+        if [ "$db" != "-" ]; then
+            accepted=$(grep -c 'type check: accepted' "$out/$case.optim.err" || true)
+            if diff -u "$golden/$case.run" "$out/$case.optim.run" > "$out/$case.optim.diff" 2>&1; then
+                echo "ok   $case with -optim-checked (queries optimized: $accepted)"
+            else
+                echo "FAIL $case.run with -optim-checked"; cat "$out/$case.optim.diff"; case_status=1
+            fi
         fi
         for js in "$out/$case".js "$out/$case"_*.js; do
             [ -f "$js" ] || continue
