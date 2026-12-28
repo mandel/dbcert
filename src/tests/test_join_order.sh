@@ -6,6 +6,9 @@
 #
 # join.sql: a FROM list that names s before the table t that links it to r: the
 # join order pass moves t before s.
+# cond.sql: the same join with a third condition, on r and s; cond-w.sql is
+# the same query with the conditions of its WHERE clause written in the other
+# order: with the option, the JavaScript must be the same.
 # first.sql: a FROM list whose first table r has no filter, while t has one:
 # the pass starts with t.
 # sizes.sql: the query of join.sql on tables that declare keys, compiled with
@@ -36,6 +39,10 @@ printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int, y int);" \
     "select a, c from r, s, t where k = x and y = b;" \
     > "$work/join.sql"
+sed 's/where k = x and y = b/where k = x and y = b and a < c/' "$work/join.sql" \
+    > "$work/cond.sql"
+sed 's/where k = x and y = b/where a < c and y = b and k = x/' "$work/join.sql" \
+    > "$work/cond-w.sql"
 printf '%s\n' "create table r (a int, k int);" \
     "create table t (x int, y int);" \
     "select a, x from r, t where k = x and y = 7;" \
@@ -92,6 +99,31 @@ for case in join:5 first:3; do
             sh -c '! cmp -s "$1" "$2"' sh \
             "$work/$name-$mode/q.js" "$work/$name-$mode-join/q.js"
     done
+done
+
+for mode in optim optim-checked; do
+    sql=cond.sql
+    run "cond-$mode" "-$mode";                            plain=$?
+    run "cond-$mode-join" "-$mode" -join-order;           joined=$?
+    sql=cond-w.sql
+    run "cond-w-$mode" "-$mode";                          plainw=$?
+    run "cond-w-$mode-join" "-$mode" -join-order;         joinedw=$?
+    check "cond -$mode: exit status 0" [ $plain -eq 0 ]
+    check "cond -$mode -join-order: exit status 0" [ $joined -eq 0 ]
+    check "cond, conditions in another order, -$mode: exit status 0" \
+        [ $plainw -eq 0 ]
+    check "cond, conditions in another order, -$mode -join-order: exit status 0" \
+        [ $joinedw -eq 0 ]
+    check "cond -$mode: the query runs" rows "cond-$mode"
+    check "cond -$mode -join-order: the query runs" rows "cond-$mode-join"
+    check "cond -$mode: 5 rows" [ "$(wc -l < "$work/cond-$mode/rows")" -eq 5 ]
+    check "cond -$mode -join-order: the same rows" \
+        cmp "$work/cond-$mode/rows" "$work/cond-$mode-join/rows"
+    check "cond, conditions in another order, -$mode: another JavaScript than as written" \
+        sh -c '! cmp -s "$1" "$2"' sh \
+        "$work/cond-$mode/q.js" "$work/cond-w-$mode/q.js"
+    check "cond, conditions in another order, -$mode -join-order: the same JavaScript" \
+        cmp "$work/cond-$mode-join/q.js" "$work/cond-w-$mode-join/q.js"
 done
 
 sql=sizes.sql

@@ -227,12 +227,15 @@ let compile_query_unguarded ~optim ~check ~join_order ~table_sizes ~explain:why
   in
   (* With [join_order], the functions of [ToEJsonJoinOrder.v], which
      translate the query with its joins reordered. *)
-  (* Without sizes, no order is proposed: the tables are ordered by the
-     rules of [JoinOrder.v] and the WHERE clauses are kept as written. *)
+  (* Without sizes, no order of the tables is proposed: they are ordered by
+     the rules of [JoinOrder.v].  The conditions of a WHERE clause are put in
+     the order of [JoinPlan.condition_plan] in both cases (without sizes, with
+     its default estimates), so that the order in which they were written
+     does not change the program. *)
   let plan, conditions =
     match table_sizes with
     | Some sizes -> planner sizes schemaJS
-    | None -> ((fun _ _ -> None), (fun _ _ -> None))
+    | None -> ((fun _ _ -> None), snd (planner [] schemaJS))
   in
   let check_input, accepts, to_js_checked =
     if join_order then

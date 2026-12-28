@@ -52,7 +52,8 @@ let args_list =
        " As -optim-checked, but a query that the type check refuses is an error");
       ("-join-order", Arg.Unit (fun () -> join_order := true),
        " With -optim, -optim-checked or -optim-strict: order the tables of a \
-        FROM list by the equalities and the filters of the WHERE clause");
+        FROM list by the equalities and the filters of the WHERE clause, and \
+        put the conditions of the clause in a fixed order");
       ("-table-sizes", Arg.String (fun s -> table_sizes := Some s),
        "<file> With -join-order: order the tables and the conditions with a \
         cost model, from the statistics of <file> (a line \"table rows\" for \

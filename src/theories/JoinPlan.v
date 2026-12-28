@@ -51,6 +51,15 @@
     other conditions, the most selective first, then the conditions with a
     subquery, which cost most to evaluate.
 
+    The driver uses [condition_plan] without statistics too.  Every estimate
+    is then a default, so the order is not the best one for the data, but it
+    is a fixed one: the order in which the conditions were written no longer
+    changes the plan.  This matters because the optimizer of Q*cert turns a
+    scan into a lookup only when the equality that links the table is tested
+    directly under its loop: a query of 8 tables outside the benchmark, whose
+    conditions were not written in the order of its tables, kept 7 scans
+    where one is enough, and did not finish.
+
     The constants are those of the paper: none was fitted on a benchmark.
     Whether the index of a looked-up table is counted was decided on the 18
     adapted TPC-H queries, as said above.  The rule on products was first left
